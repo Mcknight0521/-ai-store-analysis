@@ -9,6 +9,7 @@
 <title>OpsPilot｜營運決策系統</title>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="assets/inventory-pdf.js?v=1"></script>
 <script id="pdfjs-worker-config-v10">
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -1373,11 +1374,11 @@ function getOpsPilotParserApi(){
   return String(stored||meta||'').trim().replace(/\/$/,'');
 }
 
-async function parseFileViaBackend(file){
+async function parseFileViaBackend(file,timeoutMs=90000){
   const base=getOpsPilotParserApi();
   if(!base)return null;
   const ctrl=new AbortController();
-  const timer=setTimeout(()=>ctrl.abort(),90000);
+  const timer=setTimeout(()=>ctrl.abort(),timeoutMs);
   try{
     const fd=new FormData();fd.append('file',file,file.name||'upload');
     const res=await fetch(base+'/parse-file',{method:'POST',body:fd,signal:ctrl.signal,mode:'cors'});
@@ -1416,7 +1417,10 @@ async function parseFile(file){
   }
   const apiSupported=['pdf','xlsx','xls','xlsm','ods','csv','tsv','txt'];
   if(apiSupported.includes(ext)){
-    try{return await parseFileViaBackend(file)}
+    // A sleeping parser service must not hold a PDF import for 90 seconds.
+    // PDF imports have a validated local fallback; spreadsheets keep the
+    // longer API timeout because their local handling differs by format.
+    try{return await parseFileViaBackend(file,ext==='pdf'?25000:90000)}
     catch(err){
       // Verification failures must never be bypassed by a looser browser parser.
       if(err?.httpStatus===422||err?.httpStatus===413||err?.httpStatus===415)throw err;
