@@ -1,0 +1,51 @@
+(()=>{
+  const $=s=>document.querySelector(s);
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const icon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6zM18 12h.01"/></svg>';
+
+  function reportPeriod(rows){
+    const dates=(key)=>rows.map(r=>String(r[key]||'').slice(0,10)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
+    const starts=dates('periodStart'),ends=dates('periodEnd');
+    if(starts.length&&ends.length)return `${starts[0]} 至 ${ends[ends.length-1]}`;
+    return $('#executive .ex513-period')?.textContent?.trim()||'資料期間未提供';
+  }
+
+  function printAll(){
+    const rows=window.rows;
+    if(!window.confirmed||!Array.isArray(rows)||!rows.length){
+      window.alert('請先匯入並確認資料，再列印完整報告。');
+      return;
+    }
+    const sections=window.opsPilotPrintSections?.();
+    if(!sections||sections.length!==6){
+      window.alert('報告尚未準備完成，請稍後再試。');
+      return;
+    }
+    $('#opxPrintDocument')?.remove();
+    const root=document.createElement('div');
+    root.id='opxPrintDocument';
+    root.setAttribute('aria-hidden','true');
+    root.innerHTML=`<header class="opx-print-intro"><div class="opx-print-brand">OpsPilot｜營運決策系統</div><h1>本期營運分析</h1><p>資料期間：${esc(reportPeriod(rows))}　｜　共 ${rows.length.toLocaleString('zh-TW')} 筆匯入紀錄</p></header>`+
+      sections.map((section,i)=>`<section class="opx-print-section" data-page="${section.id}"><header><span>章節 ${String(i+1).padStart(2,'0')} / ${sections.length}</span><h2>${esc(section.title)}</h2></header><div class="opx-print-body">${section.html}</div></section>`).join('');
+    root.querySelectorAll('details').forEach(detail=>detail.open=true);
+    document.body.appendChild(root);
+    window.print();
+  }
+
+  function init(){
+    const actions=$('#opxApp .opx-actions');
+    if(!actions){setTimeout(init,100);return}
+    if(actions.querySelector('.opx-print-btn'))return;
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='opx-btn opx-print-btn';
+    button.setAttribute('aria-label','列印完整分析，或另存 PDF');
+    button.innerHTML=`${icon}<span>列印／PDF</span>`;
+    button.addEventListener('click',printAll);
+    actions.appendChild(button);
+  }
+
+  window.opsPilotPrint=printAll;
+  window.addEventListener('afterprint',()=>$('#opxPrintDocument')?.remove());
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
