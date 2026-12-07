@@ -16,8 +16,9 @@
     $('.fill',box).style.width=v+'%'; $('.pct',box).textContent=v+'%';
     if(label)$('small',box).textContent=label;
   }
-  function finishProgress(ok,total){
-    setProgress(100,ok===total?`驗證完成：${ok} 個檔案可使用。請按「下一步」查看欄位辨識。`:`驗證完成：${ok}/${total} 個檔案可使用。請確認後按「下一步」。`);
+  function finishProgress(ok,failed){
+    setProgress(100,failed?`已有 ${ok} 份成功、${failed} 份讀取失敗。請重新選擇失敗檔案後一起分析。`:
+      ok?`目前已加入 ${ok} 份檔案。可加入另一份，或按「下一步」一起分析。`:'目前沒有檔案成功讀取，請查看清單中的錯誤訊息。');
   }
   const original=window.handleFiles;
   if(typeof original==='function'){
@@ -27,18 +28,18 @@
       const list=$('#fileList'); let obs=null;
       if(list){
         obs=new MutationObserver(()=>{
-          const rs=$$('.file-row',list),done=rs.filter(r=>['✓','!'].includes(r.querySelector('span')?.textContent?.trim())).length;
+          const rs=$$('.file-row',list),pending=rs.filter(r=>!['✓','!'].includes(r.querySelector('span')?.textContent?.trim())).length;
           const ok=rs.filter(r=>r.querySelector('span')?.textContent?.trim()==='✓').length;
-          const pct=rs.length?10+(done/Math.max(arr.length,rs.length))*82:10;
-          setProgress(pct,done<arr.length?`正在驗證 ${Math.min(done+1,arr.length)}/${arr.length}：解析結構與核對資料…`:`正在整理辨識結果…`);
-          if(done>=arr.length)finishProgress(ok,arr.length);
+          setProgress(pending?45:90,pending?'正在解析結構與核對資料…':`已讀取 ${ok} 份，正在整理辨識結果…`);
         });
         obs.observe(list,{subtree:true,childList:true,characterData:true});
       }
       try{
         const out=await original.apply(this,arguments);
-        const ok=$$('.file-row',list||document).filter(r=>r.querySelector('span')?.textContent?.trim()==='✓').length;
-        finishProgress(ok,arr.length);
+        const rs=$$('.file-row',list||document);
+        const ok=rs.filter(r=>r.querySelector('span')?.textContent?.trim()==='✓').length;
+        const failed=rs.filter(r=>r.querySelector('span')?.textContent?.trim()==='!').length;
+        finishProgress(ok,failed);
         if(typeof window.setImportStep==='function')window.setImportStep(1);
         const next=$('#nextImportStep'); if(next)next.hidden=false;
         const prev=$('#prevImportStep'); if(prev)prev.hidden=true;
