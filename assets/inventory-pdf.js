@@ -87,7 +87,9 @@
         const englishName = lower.find(item => inColumn(item, skuHeader, detailHeader) && /[A-Za-z]/.test(item.text))?.text || null;
         rows.push({
           date, sku, item: name, englishName, qty: null, sales: null,
-          waste: /^(E-|B-)/.test(reason) && adjustmentAmount < 0 ? Math.round(-adjustmentAmount * 100) / 100 : null,
+          // A positive adjustment reverses a prior write-off. Preserve its
+          // sign so the net waste reconciles to the printed report total.
+          waste: /^(E-|B-)/.test(reason) ? Math.round(-adjustmentAmount * 100) / 100 : null,
           clearance: null, periodStart: period?.start || null, periodEnd: period?.end || null,
           adjustmentReason: reason || '未辨識', adjustmentQty,
           adjustmentAmount, unitCost, stockBefore, stockAfter,
@@ -101,14 +103,38 @@
     if (!rawTransactionCount || rows.length !== rawTransactionCount) {
       throw new Error(`庫存調整單辨識 ${rows.length}/${rawTransactionCount} 筆，完整度不足；本次資料未匯入。`);
     }
+    const lastPage = rawPages[rawPages.length - 1];
+    const summaryItems = (lastPage.atomicItems?.length ? lastPage.atomicItems : lastPage.items || [])
+      .map(item => ({ ...item, text: trim(item.text) })).filter(item => item.text);
+    const summaryAxis = [90, 270].includes(lastPage.rotation) ? 'x' : 'y';
+    const summaryColumn = summaryAxis === 'x' ? 'y' : 'x';
+    const summaryValue = label => {
+      const heading = summaryItems.find(item => item.text === label);
+      if (!heading) return null;
+      const values = summaryItems.filter(item => numeric(item.text) !== null &&
+        Math.abs(Number(item[summaryAxis]) - Number(heading[summaryAxis])) <= 1.5);
+      if (!values.length) return null;
+      return numeric(values.sort((a, b) => Math.abs(Number(a[summaryColumn]) - Number(heading[summaryColumn])) -
+        Math.abs(Number(b[summaryColumn]) - Number(heading[summaryColumn])))[0].text);
+    };
+    const sourceAmount = summaryValue('總調整金額');
+    const sourceCount = summaryValue('庫存差異筆數');
+    const actualAmount = Math.round(rows.reduce((sum, row) => sum + row.adjustmentAmount, 0) * 100) / 100;
+    if (sourceAmount === null || sourceCount === null) {
+      throw new Error('庫存調整單缺少最後一頁總計，無法確認資料完整；本次資料未匯入。');
+    }
+    if (Math.abs(actualAmount - sourceAmount) > 0.05 || rows.length !== sourceCount) {
+      throw new Error(`庫存調整單總計核對失敗（金額 ${actualAmount}/${sourceAmount}，筆數 ${rows.length}/${sourceCount}）；本次資料未匯入。`);
+    }
     Object.defineProperty(rows, 'pdfMeta', {
       value: {
         documentType: 'inventory_adjustment', reportType: '庫存調整單',
-        parser: 'browser-geometry-inventory-v1', sourceType: 'pdf',
+        parser: 'browser-geometry-inventory-v2', sourceType: 'pdf',
         sourceFile: fileName, pages: rawPages.length,
         parsedTransactions: rows.length, rawTransactionCount,
         coverage: rows.length / rawTransactionCount,
-        adjustmentReasons: [...reasons].sort(), periodStart: period?.start || null,
+        adjustmentReasons: [...reasons].sort(), sourceAdjustmentAmount: sourceAmount,
+        sourceTransactionCount: sourceCount, periodStart: period?.start || null,
         periodEnd: period?.end || null
       }, enumerable: false, configurable: true
     });
