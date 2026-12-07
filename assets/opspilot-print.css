@@ -1,0 +1,38 @@
+#opxPrintDocument{display:none}
+@media(max-width:820px){
+  #opxApp .opx-print-btn{width:auto;min-width:84px;padding:0 9px}
+  #opxApp .opx-print-btn span{display:inline;font-size:10px}
+}
+@media(max-width:360px){
+  #opxApp .opx-print-btn{width:40px;min-width:40px;padding:0}
+  #opxApp .opx-print-btn span{display:none}
+}
+@media print{
+  @page{size:A4;margin:12mm 11mm 14mm}
+  html,body,body.opx-ready,body.v17-ready{width:auto!important;margin:0!important;padding:0!important;background:#fff!important;color:#14243e!important}
+  body> :not(#opxPrintDocument){display:none!important}
+  #opxPrintDocument{display:block!important;width:100%!important;margin:0!important;padding:0!important;font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif!important;color:#14243e!important}
+  #opxPrintDocument *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  #opxPrintDocument .opx-print-intro{padding:0 0 12px;margin-bottom:10px;border-bottom:2px solid #dfe8f6}
+  #opxPrintDocument .opx-print-brand{font-size:10px;font-weight:800;letter-spacing:.06em;color:#5675b4}
+  #opxPrintDocument .opx-print-intro h1{font-size:23px;margin:7px 0}
+  #opxPrintDocument .opx-print-intro p{font-size:10px;color:#596c87;margin:0}
+  #opxPrintDocument .opx-print-section+.opx-print-section{break-before:page;page-break-before:always}
+  #opxPrintDocument .opx-print-section>header{display:flex;align-items:baseline;gap:10px;padding:3px 0 12px;margin:0 0 12px;border-bottom:1px solid #dfe8f6}
+  #opxPrintDocument .opx-print-section>header span{font-size:9px;font-weight:800;color:#6580b8}
+  #opxPrintDocument .opx-print-section>header h2{margin:0;font-size:20px}
+  #opxPrintDocument .opx-grid,#opxPrintDocument .v17-analysis-flow{gap:10px}
+  #opxPrintDocument .v17-analysis-flow,#opxPrintDocument .opx-print-section[data-page="anomaly"] .opx-grid{display:block!important}
+  #opxPrintDocument .v17-analysis-card,#opxPrintDocument .opx-print-section[data-page="anomaly"] .opx-card{margin-bottom:10px;overflow:visible!important;break-inside:auto!important;page-break-inside:auto!important}
+  #opxPrintDocument .v172-details,#opxPrintDocument .v172-detail-content,#opxPrintDocument .table-wrap{overflow:visible!important}
+  #opxPrintDocument .v172-detail-content td,#opxPrintDocument .v172-detail-content th{white-space:normal!important;overflow-wrap:anywhere}
+  #opxPrintDocument .opx-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #opxPrintDocument .opx-card,#opxPrintDocument .v17-structure,#opxPrintDocument .v17-feature,#opxPrintDocument .v17-money,#opxPrintDocument .v17-analysis-card,#opxPrintDocument .v17-insight-cards article{box-shadow:none!important;break-inside:avoid-page;page-break-inside:avoid}
+  #opxPrintDocument .opx-row,#opxPrintDocument .v17-rankrow,#opxPrintDocument .opx-report-section,#opxPrintDocument .v172-detail-block{break-inside:avoid;page-break-inside:avoid}
+  #opxPrintDocument .opx-name b,#opxPrintDocument .v17-rankrow b{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+  #opxPrintDocument details,#opxPrintDocument details>div{display:block!important}
+  #opxPrintDocument details>summary{display:none!important}
+  #opxPrintDocument .opx-report-section p,#opxPrintDocument .v17-rankrow b,#opxPrintDocument .opx-name b{font-size:11px!important}
+  #opxPrintDocument .opx-kpi b{font-size:18px!important;white-space:normal!important;overflow:visible!important}
+  #opxPrintDocument .opx-sub,#opxPrintDocument .opx-name small,#opxPrintDocument .v17-rankrow small{font-size:9px!important}
+}
