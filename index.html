@@ -769,8 +769,8 @@ html,body{background:var(--v6-bg)!important;color:var(--v6-ink)!important}.conte
       <section class="import-stage active" id="importStage1">
         <div class="dropzone" id="dropzone">
           <svg viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m8 8 4-4 4 4"/><path d="M5 20h14"/></svg>
-          <h3>把銷售檔案丟進來</h3>
-          <p>Excel、CSV、ODS、TXT、PDF 都可以。系統會先做結構辨識，不會直接開始分析。</p>
+          <h3>加入銷售報表與報廢調整單</h3>
+          <p>可一次選兩份，也可先選銷售、再加入報廢；兩份會保留在下方清單，按「下一步」一起分析。</p>
           <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.txt,.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp">
           <div style="margin-top:12px"><label class="primary-btn" id="pickFiles" for="fileInput" role="button" tabindex="0">選擇檔案</label></div>
         </div>
@@ -921,6 +921,7 @@ const aliases={
  category:['分類','品類','小分類','大分類','部門','category','department']
 };
 let staged=[], rows=[], mapping={}, confirmed=false, analysisMode='sku';
+let importedFileKeys=new Set(), failedFileRows=new Map(), importBatchQueue=Promise.resolve(), importGeneration=0;
 function norm(s){return String(s??'').trim().toLowerCase().replace(/\s+/g,' ')}
 function findMapping(headers){
  const out={};
@@ -2166,8 +2167,10 @@ $('#nextImportStep').onclick=()=>{
 $('#prevImportStep').onclick=()=>setImportStep(importStep-1);
 
 $('#clearImport').onclick=()=>{
+  importGeneration++;importedFileKeys.clear();failedFileRows.clear();
   staged=[];mapping={};
   $('#fileList').innerHTML='';
+  $('#pickFiles').textContent='選擇檔案';
   $('#mappingBox').style.display='none';$('#qualityBox').style.display='none';
   $('#importPreviewHead').innerHTML='';$('#importPreviewBody').innerHTML='';
   $('#importStatus').textContent='等待檔案';$('#mappingConfidence').textContent='—';
@@ -2278,25 +2281,40 @@ function buildImportPreview(){
   $('#importWarning').innerHTML=notes.join('<br>');
 }
 
-async function handleFiles(files){
-  if(!files.length)return;
-  staged=[];mapping={};
-  window.__opsImportContext={signature:'',headers:[],quality:null,sourceTypes:new Set(),fileValidations:[]};
-  $('#fileList').innerHTML='';
-  $('#mappingBox').style.display='none';$('#qualityBox').style.display='none';
+function handleFiles(files){
+  const batch=[...(files||[])];
+  if(!batch.length)return Promise.resolve();
+  const generation=importGeneration;
+  const job=importBatchQueue.catch(()=>{}).then(()=>appendFiles(batch,generation));
+  importBatchQueue=job.catch(()=>{});
+  return job;
+}
+
+async function appendFiles(files,generation){
+  if(generation!==importGeneration)return;
+  if(!staged.length){
+    mapping={};
+    window.__opsImportContext={signature:'',headers:[],quality:null,sourceTypes:new Set(),fileValidations:[]};
+    if(!failedFileRows.size)$('#fileList').innerHTML='';
+    $('#mappingBox').style.display='none';$('#qualityBox').style.display='none';
+  }
   $('#nextImportStep').disabled=true;$('#confirmImport').disabled=true;
   setImportStep(1);
 
-  let successCount=0;
+  let successCount=0,duplicateCount=0;
   for(const f of files){
-    const row=document.createElement('div');
+    if(generation!==importGeneration)return;
+    const fileKey=`${f.name}|${f.size}|${f.lastModified}`;
+    if(importedFileKeys.has(fileKey)){duplicateCount++;continue;}
+    const row=failedFileRows.get(fileKey)||document.createElement('div');
     row.className='file-row';
     row.innerHTML=`<div><b>${esc(f.name)}</b><small>正在辨識檔案與資料結構…</small></div><span>…</span>`;
-    $('#fileList').appendChild(row);
+    if(!row.isConnected)$('#fileList').appendChild(row);
     try{
       const raw=await parseFile(f);
+      if(generation!==importGeneration)return;
       if(!Array.isArray(raw)||!raw.length)throw new Error('沒有取得可用資料列');
-      staged.push(...raw);successCount++;
+      staged.push(...raw);importedFileKeys.add(fileKey);failedFileRows.delete(fileKey);successCount++;
       const meta=raw.importMeta||raw.pdfMeta||{};
       window.__opsImportContext.sourceTypes.add(meta.sourceType||'unknown');
       if(meta.validation)window.__opsImportContext.fileValidations.push({file:f.name,status:meta.validation.status||'unverified',confidence:meta.confidence,validation:meta.validation,totals:meta.apiTotals||null,documentType:meta.documentType||'',requiresReview:!!meta.requiresReview});
@@ -2327,6 +2345,8 @@ async function handleFiles(files){
       }
       row.querySelector('small').textContent=detail;row.querySelector('span').textContent='✓';
     }catch(err){
+      if(generation!==importGeneration)return;
+      failedFileRows.set(fileKey,row);
       row.querySelector('small').textContent=String(err?.message||err);row.querySelector('span').textContent='!';
     }
   }
@@ -2335,6 +2355,7 @@ async function handleFiles(files){
     $('#importStatus').textContent='沒有任何檔案成功讀取。系統不會用猜測資料繼續分析。';
     return;
   }
+  $('#pickFiles').textContent='加入其他檔案';
   const sourceType=[...window.__opsImportContext.sourceTypes].join('+');
   let candidate=analyzeImportCandidate(staged,sourceType);
   const canonicalKeys=['date','sku','item','qty','sales','waste','clearance'];
@@ -2375,9 +2396,13 @@ async function handleFiles(files){
     $('#nextImportStep').disabled=staged.length===0;
     $('#confirmImport').disabled=staged.length===0;
   }
-  setImportStep(2);
-  if(candidate.remembered)$('#importStatus').textContent='找到你之前確認過的相同格式，已套用欄位對應。請再快速確認一次。';
-  toast(successCount<files.length?`成功 ${successCount}/${files.length} 個檔案`:`已讀取 ${successCount} 個檔案`);
+  setImportStep(1);
+  if(failedFileRows.size){
+    $('#nextImportStep').disabled=true;$('#confirmImport').disabled=true;
+    $('#importStatus').textContent=`有 ${failedFileRows.size} 份檔案讀取失敗。請重新選擇該檔案，全部成功後再一起分析。`;
+  }
+  if(candidate.remembered&&!failedFileRows.size)$('#importStatus').textContent='找到你之前確認過的相同格式，已套用欄位對應。請再快速確認一次。';
+  toast(duplicateCount===files.length?'檔案已在清單中，不會重複計算':`已加入 ${successCount} 份，目前共 ${importedFileKeys.size} 份檔案`);
 }
 function renderMapping(headers){
   const labels={date:'日期',sku:'商品編號',item:'商品名稱',qty:'銷售數量',sales:'營業額',waste:'報廢金額',clearance:'出清金額',inventory:'庫存',category:'分類'};
@@ -2397,6 +2422,17 @@ function renderMapping(headers){
     });
   });
   updateImportReadiness(headers);
+}
+
+function mappingScore(headers,map){
+  const entries=Object.entries(map).filter(([key,value])=>!key.startsWith('_')&&headers.includes(value));
+  if(!entries.length)return 0;
+  const total=entries.reduce((sum,[key,header])=>{
+    if(canon(header)===canon(key))return sum+100;
+    const aliasesForKey=aliases[key]||[];
+    return sum+Math.round(Math.max(0,...aliasesForKey.map(alias=>aliasScore(header,alias)))*100);
+  },0);
+  return Math.round(total/entries.length);
 }
 
 function updateImportReadiness(headers=[]){
@@ -2420,12 +2456,14 @@ function updateImportReadiness(headers=[]){
     <div class="mini-card"><span>可用資料</span><strong>${s.ok.length}</strong></div>
     <div class="mini-card"><span>未提供</span><strong>${s.missing.length}</strong></div>`;
 
-  const canContinue=n>0&&usable;
+  const canContinue=n>0&&usable&&!failedFileRows.size;
   $('#nextImportStep').disabled=!canContinue;
   $('#confirmImport').disabled=!canContinue;
 
   if(!n){
     $('#importStatus').textContent='沒有解析到資料。';
+  }else if(failedFileRows.size){
+    $('#importStatus').textContent=`有 ${failedFileRows.size} 份檔案讀取失敗。請重新選擇該檔案，全部成功後再一起分析。`;
   }else if(!usable){
     $('#importStatus').textContent='檔案已讀取，但目前沒有辨識到可分析欄位。你可以手動指定任一可用欄位。';
   }else{
@@ -2454,6 +2492,11 @@ function finishConfirmedImport(nextRows,periodMode){
   hideDrawer();
   renderAll();
   toast(`已確認 ${rows.length.toLocaleString()} 筆資料`);
+  // The next visit to Import starts a fresh analysis; files are additive only
+  // until the user confirms this batch.
+  importGeneration++;importedFileKeys.clear();failedFileRows.clear();staged=[];mapping={};
+  $('#fileList').innerHTML='';$('#pickFiles').textContent='選擇檔案';
+  $('#nextImportStep').disabled=true;$('#confirmImport').disabled=true;
 }
 
 function getKnownMissingDates(){
@@ -2583,6 +2626,7 @@ document.addEventListener('click',(e)=>{
     const modal=$('#periodDecisionModal');
     if(modal)modal.hidden=true;
     // Replace, don't merge: otherwise the mixed aggregate would double-count.
+    importGeneration++;importedFileKeys.clear();failedFileRows.clear();
     staged=[];pendingConfirmedRows=null;mapping={};rows=[];
     renderFileList([]);
     setImportStep(1);
@@ -3757,7 +3801,7 @@ window.addEventListener('unhandledrejection', function(e){
 </script>
 <script src="assets/opspilot-rebuild.js?v=15.0.2"></script>
 <script src="assets/opspilot-scrollfix.js?v=15.0.4"></script>
-<script src="assets/opspilot-ux-v16.js?v=16.0.0"></script>
+<script src="assets/opspilot-ux-v16.js?v=16.0.1"></script>
 <script src="assets/opspilot-v17.js?v=17.4.0"></script>
 </body>
 </html>
