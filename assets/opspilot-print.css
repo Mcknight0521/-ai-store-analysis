@@ -1,4 +1,9 @@
 #opxPrintDocument{display:none}
+.opx-pdf-stage{position:fixed;inset:0 auto auto 0;z-index:-1;height:auto;min-height:0;pointer-events:none;background:#f4f7fb}
+.opx-pdf-stage .opx-main{width:100%;box-sizing:border-box}
+.opx-pdf-stage .v172-detail-content{overflow:visible}
+.opx-pdf-stage .v172-detail-content table{table-layout:fixed;width:100%}
+.opx-pdf-stage .v172-detail-content th,.opx-pdf-stage .v172-detail-content td{white-space:normal;overflow-wrap:anywhere}
 .opx-pdf-dialog{position:fixed;inset:0;z-index:2100;display:grid;place-items:center;padding:16px;background:rgba(9,23,45,.55)}
 .opx-pdf-panel{width:min(430px,100%);padding:22px;border-radius:20px;background:#fff;color:#172741;box-shadow:0 24px 65px rgba(12,29,54,.25)}
 .opx-pdf-panel h2{margin:0 0 10px;font-size:21px}.opx-pdf-panel p{font-size:13px;line-height:1.6;color:#566781}
