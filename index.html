@@ -554,7 +554,8 @@ html,body{background:var(--v6-bg)!important;color:var(--v6-ink)!important}.conte
 <link rel="stylesheet" href="assets/opspilot-ux-v16.css?v=16.0.0">
 <link rel="stylesheet" href="assets/opspilot-v17.css?v=17.0.0">
 <link rel="stylesheet" href="assets/opspilot-v17-fix.css?v=17.2.0">
-<link rel="stylesheet" href="assets/opspilot-print.css?v=1.2.0">
+<link rel="stylesheet" href="assets/opspilot-print.css?v=1.2.1">
+<link rel="stylesheet" href="assets/opspilot-category.css?v=1.0.0">
 </head>
 <body>
 <div class="app">
@@ -1331,6 +1332,10 @@ function normalize(raw,map){
   printDate:r.printDate||null,
   sku:map.sku?String(r[map.sku]??'').trim():'',
   item:map.item?String(r[map.item]??'').trim():'',
+  departmentCode:r.departmentCode||null,
+  sourceFile:r.sourceFile||null,
+  sourceType:r.sourceType||null,
+  detailCode:r.detailCode||r.detail||null,
   qty:map.qty?toNum(r[map.qty]):null,
   sales:map.sales?toNum(r[map.sales]):null,
   waste:map.waste?toNum(r[map.waste]):null,
@@ -1341,7 +1346,6 @@ function normalize(raw,map){
   unitCost:r.unitCost!=null?toNum(r.unitCost):null,
   stockBefore:r.stockBefore!=null?toNum(r.stockBefore):null,
   stockAfter:r.stockAfter!=null?toNum(r.stockAfter):null,
-  detailCode:r.detailCode||null,
   partnership:r.partnership||null,
   clearanceFlag:r.clearanceFlag||null,
   diffPct:r.diffPct!=null?toNum(r.diffPct):null,
@@ -2315,6 +2319,8 @@ async function appendFiles(files,generation){
       const raw=await parseFile(f);
       if(generation!==importGeneration)return;
       if(!Array.isArray(raw)||!raw.length)throw new Error('沒有取得可用資料列');
+      if(typeof window.opsPilotTagImportedPdf==='function')await window.opsPilotTagImportedPdf(f,raw);
+      if(generation!==importGeneration)return;
       staged.push(...raw);importedFileKeys.add(fileKey);failedFileRows.delete(fileKey);successCount++;
       const meta=raw.importMeta||raw.pdfMeta||{};
       window.__opsImportContext.sourceTypes.add(meta.sourceType||'unknown');
@@ -3800,13 +3806,15 @@ window.addEventListener('unhandledrejection', function(e){
  run();setInterval(run,600);
 })();
 </script>
+<script src="assets/fresh-category-map.js?v=2026-11-30"></script>
+<script src="assets/opspilot-category.js?v=1.0.1"></script>
 <script src="assets/opspilot-rebuild.js?v=15.0.3"></script>
 <script src="assets/opspilot-scrollfix.js?v=15.0.4"></script>
 <script src="assets/opspilot-ux-v16.js?v=16.0.1"></script>
-<script src="assets/opspilot-v17.js?v=17.4.1"></script>
+<script src="assets/opspilot-v17.js?v=17.5.0"></script>
 <script src="assets/opspilot-print.js?v=1.1.0"></script>
 <script src="assets/jspdf.umd.min.js?v=2.5.2"></script>
 <script src="assets/html2canvas.min.js?v=1.4.1"></script>
-<script src="assets/opspilot-pdf.js?v=1.1.0"></script>
+<script src="assets/opspilot-pdf.js?v=1.1.1"></script>
 </body>
 </html>

@@ -24,6 +24,9 @@
     stage.querySelectorAll('.v172-detail-content table').forEach(table=>{
       [...table.querySelectorAll('tbody tr')].slice(5).forEach(row=>row.remove());
     });
+    if(stage.querySelector('.opcat-level [data-opcat-level="product"].active')){
+      [...stage.querySelectorAll('.opcat-table tbody tr')].slice(5).forEach(row=>row.remove());
+    }
     stage.setAttribute('aria-hidden','true');
     document.body.appendChild(stage);
     return stage;

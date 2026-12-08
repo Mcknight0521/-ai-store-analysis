@@ -1,0 +1,137 @@
+/* Fresh category drilldown. Mapping is versioned separately in fresh-category-map.js. */
+(()=>{
+  const map=window.opsPilotFreshCategoryMap;
+  if(!map)return;
+  const levels={large:'大分類',middle:'中分類',small:'小分類',product:'單品'};
+  const state={department:'',large:'',middle:'',small:'',level:'large'};
+  const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const money=value=>value==null?'—':new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',maximumFractionDigits:0}).format(value);
+  const percent=(part,total)=>part!=null&&total>0?(part/total*100).toFixed(2)+'%':'—';
+  const code=s=>String(s??'').trim();
+  const num=v=>v!=null&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+
+  function classify(row){
+    const sku=code(row.sku);
+    let dept=code(row.departmentCode),small='';
+    if(/^2[0-6]\d{9}$/.test(sku)){dept=sku.slice(0,2);small=sku.slice(0,5)}
+    else if(/^\d{6}$/.test(sku)&&/^2[0-6]$/.test(dept))small=dept+sku.slice(0,3);
+    if(!small||!map.departments[dept]||!map.small[small]||!map.middle[small.slice(0,4)]||!map.large[small.slice(0,3)])return null;
+    return {department:dept,large:small.slice(0,3),middle:small.slice(0,4),small};
+  }
+  function matchingRecords(){
+    return (Array.isArray(window.rows)?window.rows:[]).map(row=>({row,place:classify(row)}));
+  }
+  function inferDepartment(items){
+    const anchors=items.filter(x=>/^部門\s*[:：]?$/.test(code(x.str)));
+    const candidates=[];
+    for(const anchor of anchors){
+      const ax=Number(anchor.transform?.[4]),ay=Number(anchor.transform?.[5]);
+      for(const item of items){
+        const value=code(item.str);
+        if(!map.departments[value])continue;
+        const dx=Math.abs(Number(item.transform?.[4])-ax),dy=Number(item.transform?.[5])-ay;
+        if(dx<7&&dy>8&&dy<115)candidates.push({value,distance:dy,anchor:ax});
+      }
+    }
+    if(!candidates.length)return '';
+    const distinct=[...new Set(candidates.map(x=>x.value))];
+    return distinct.length===1?distinct[0]:'';
+  }
+  async function tagImportedPdf(file,raw){
+    if(!/\.pdf$/i.test(file?.name||'')||!raw.some(row=>/^\d{6}$/.test(code(row.sku))))return;
+    if(!window.pdfjsLib)return;
+    let pdf;
+    try{
+      pdf=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+      const page=await pdf.getPage(1),content=await page.getTextContent({disableCombineTextItems:true});
+      const dept=inferDepartment(content.items||[]);
+      if(dept)raw.forEach(row=>{if(/^\d{6}$/.test(code(row.sku)))row.departmentCode=dept});
+      else console.warn('OpsPilot: department not safely identified; category rows will remain unclassified.');
+    }catch(error){console.warn('OpsPilot: category department read failed:',error)}
+    finally{if(pdf)try{await pdf.destroy()}catch{}}
+  }
+  function sum(rows){
+    const result={sales:null,clearance:null,waste:null,items:new Set()};
+    rows.forEach(({row,place})=>{
+      for(const field of ['sales','clearance','waste']){const value=num(row[field]);if(value!=null)result[field]=(result[field]??0)+value}
+      if(row.sku||row.item)result.items.add((place?.department||'?')+'|'+(row.sku||row.item));
+    });
+    return result;
+  }
+  function option(value,label,selected){return '<option value="'+esc(value)+'"'+(selected===value?' selected':'')+'>'+esc(label)+'</option>'}
+  function choices(level,records){
+    const key=level==='department'?'departments':level;
+    const seen=new Set(records.filter(x=>x.place).map(x=>x.place[level]));
+    const all=[...seen].sort((a,b)=>a.localeCompare(b,'zh-TW'));
+    const label=level==='department'?'全部部門':'全部'+levels[level];
+    return option('',label,state[level])+all.map(x=>option(x,x+' '+map[key][x],state[level])).join('');
+  }
+  function filtered(records,through){
+    return records.filter(x=>{
+      if(!x.place)return !state.department&&!state.large&&!state.middle&&!state.small;
+      if(state.department&&x.place.department!==state.department)return false;
+      if(['large','middle','small'].includes(through)&&state.large&&x.place.large!==state.large)return false;
+      if(['middle','small'].includes(through)&&state.middle&&x.place.middle!==state.middle)return false;
+      if(through==='small'&&state.small&&x.place.small!==state.small)return false;
+      return true;
+    });
+  }
+  function available(records,level){
+    if(level==='department')return records;
+    if(level==='large')return filtered(records,'department');
+    if(level==='middle')return filtered(records,'large');
+    return filtered(records,'middle');
+  }
+  function selectedRows(records){return filtered(records,'small')}
+  function grouping(records){
+    const grouped=new Map(),level=state.level;
+    for(const record of records){
+      const place=record.place;
+      const key=place?(level==='product'?(place.department+'|'+code(record.row.sku||record.row.item)):place[level]):'unknown';
+      if(!grouped.has(key)){
+        const label=!place?'未分類（待確認）':level==='product'?(record.row.item||record.row.sku||'未命名商品'):map[level][key];
+        const path=!place?'':map.departments[place.department]+' › '+map.large[place.large]+' › '+map.middle[place.middle]+' › '+map.small[place.small];
+        grouped.set(key,{key,label,path,records:[]});
+      }
+      grouped.get(key).records.push(record);
+    }
+    return [...grouped.values()].map(x=>({...x,...sum(x.records)})).sort((a,b)=>(b.sales??-Infinity)-(a.sales??-Infinity)||a.key.localeCompare(b.key));
+  }
+  function analysisHtml(){
+    const all=matchingRecords();
+    const known=[...new Set(all.filter(x=>x.place).map(x=>x.place.department))];
+    if(state.department&&!known.includes(state.department))state.department='';
+    if(!state.department&&known.length===1)state.department=known[0];
+    const largeSet=new Set(available(all,'large').filter(x=>x.place).map(x=>x.place.large));
+    if(state.large&&!largeSet.has(state.large))state.large='';
+    const middleSet=new Set(available(all,'middle').filter(x=>x.place).map(x=>x.place.middle));
+    if(state.middle&&!middleSet.has(state.middle))state.middle='';
+    const smallSet=new Set(available(all,'small').filter(x=>x.place).map(x=>x.place.small));
+    if(state.small&&!smallSet.has(state.small))state.small='';
+    const filteredRows=selectedRows(all),totals=sum(filteredRows),groups=grouping(filteredRows);
+    const unknown=all.filter(x=>!x.place).length;
+    const select=(key,title)=>'<label>'+title+'<select data-opcat-select="'+key+'">'+choices(key,available(all,key))+'</select></label>';
+    const pills=Object.entries(levels).map(([key,label])=>'<button type="button" data-opcat-level="'+key+'" class="'+(state.level===key?'active':'')+'">'+label+'</button>').join('');
+    const rows=groups.map(x=>'<tr><td><b>'+esc(x.label)+'</b><small>'+esc(x.key==='unknown'?'無法安全對照分類':(state.level==='product'?x.path:x.key))+'</small></td><td>'+money(x.sales)+'</td><td>'+money(x.clearance)+'</td><td>'+money(x.waste)+'</td><td>'+percent(x.clearance,x.sales)+'</td><td>'+percent(x.waste,x.sales)+'</td><td>'+x.items.size+'</td></tr>').join('');
+    return '<section class="opcat-card"><div class="opcat-header"><div><small>CATEGORY ANALYSIS</small><h2>生鮮分類分析</h2><p>依報表的部門與單品編號自動歸類；金額與比例都按所選範圍重新加總。</p></div><span>分類對照 '+esc(map.version)+'</span></div>'+
+      '<div class="opcat-filters">'+select('department','部門')+select('large','大分類')+select('middle','中分類')+select('small','小分類')+'</div>'+
+      '<div class="opcat-level"><span>查看層級</span><div>'+pills+'</div></div>'+
+      '<div class="opcat-kpis"><div><small>營業額</small><b>'+money(totals.sales)+'</b></div><div><small>出清金額／率</small><b>'+money(totals.clearance)+'</b><em>'+percent(totals.clearance,totals.sales)+'</em></div><div><small>報廢金額／率</small><b>'+money(totals.waste)+'</b><em>'+percent(totals.waste,totals.sales)+'</em></div><div><small>商品數</small><b>'+totals.items.size+'</b></div></div>'+
+      (unknown?'<p class="opcat-warning">'+unknown+' 筆資料無法安全對照分類，請檢查報表部門或更新分類表；未分類資料不會硬塞進其他分類。</p>':'')+
+      '<div class="opcat-table"><table><thead><tr><th>'+levels[state.level]+'</th><th>營業額</th><th>出清</th><th>報廢</th><th>出清率</th><th>報廢率</th><th>商品數</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="7">此範圍目前沒有可分析資料。</td></tr>')+'</tbody></table></div></section>';
+  }
+  function update(){const host=document.querySelector('#v17StableView[data-page="analysis"] .opcat-card');if(host)host.outerHTML=analysisHtml()}
+  document.addEventListener('change',event=>{
+    const el=event.target.closest?.('[data-opcat-select]');if(!el)return;
+    const key=el.dataset.opcatSelect;state[key]=el.value;
+    if(key==='department'){state.large=state.middle=state.small='';state.level='large'}
+    if(key==='large'){state.middle=state.small='';state.level=el.value?'middle':'large'}
+    if(key==='middle'){state.small='';state.level=el.value?'small':'middle'}
+    if(key==='small')state.level=el.value?'product':'small';
+    update();
+  });
+  document.addEventListener('click',event=>{const el=event.target.closest?.('[data-opcat-level]');if(!el)return;state.level=el.dataset.opcatLevel;update()});
+  window.opsPilotTagImportedPdf=tagImportedPdf;
+  window.opsPilotCategoryAnalysisHtml=analysisHtml;
+  window.opsPilotCategoryClassify=classify;
+})();
