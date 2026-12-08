@@ -68,7 +68,7 @@
   }
   function filtered(records,through){
     return records.filter(x=>{
-      if(!x.place)return !state.department&&!state.large&&!state.middle&&!state.small;
+      if(!x.place)return !state.department&&!(through!=='department'&&state.large)&&!(['middle','small'].includes(through)&&state.middle)&&!(through==='small'&&state.small);
       if(state.department&&x.place.department!==state.department)return false;
       if(['large','middle','small'].includes(through)&&state.large&&x.place.large!==state.large)return false;
       if(['middle','small'].includes(through)&&state.middle&&x.place.middle!==state.middle)return false;
@@ -82,7 +82,7 @@
     if(level==='middle')return filtered(records,'large');
     return filtered(records,'middle');
   }
-  function selectedRows(records){return filtered(records,'small')}
+  function selectedRows(records){return filtered(records,state.level==='product'?'small':state.level)}
   function grouping(records){
     const grouped=new Map(),level=state.level;
     for(const record of records){
@@ -110,9 +110,10 @@
     if(state.small&&!smallSet.has(state.small))state.small='';
     const filteredRows=selectedRows(all),totals=sum(filteredRows),groups=grouping(filteredRows);
     const unknown=all.filter(x=>!x.place).length;
-    const scope=[state.department&&state.department+' '+map.departments[state.department],state.large&&state.large+' '+map.large[state.large],state.middle&&state.middle+' '+map.middle[state.middle],state.small&&state.small+' '+map.small[state.small]].filter(Boolean).join(' › ')||'全部生鮮部門';
+    const scope=[state.department&&state.department+' '+map.departments[state.department],state.large&&state.large+' '+map.large[state.large],state.level!=='large'&&state.middle&&state.middle+' '+map.middle[state.middle],['small','product'].includes(state.level)&&state.small&&state.small+' '+map.small[state.small]].filter(Boolean).join(' › ')||'全部生鮮部門';
+    const deferred=state.level==='large'&&(state.middle||state.small)||state.level==='middle'&&state.small;
     const middleSmallCodes=state.middle?Object.keys(map.small).filter(key=>key.slice(0,4)===state.middle):[];
-    const sameCategoryNote=middleSmallCodes.length===1?'分類表中「'+esc(state.middle+' '+map.middle[state.middle])+'」只有「'+esc(middleSmallCodes[0]+' '+map.small[middleSmallCodes[0]])+'」一個小分類，因此中、小分類的金額會相同。':'';
+    const sameCategoryNote=state.level!=='large'&&middleSmallCodes.length===1?'分類表中「'+esc(state.middle+' '+map.middle[state.middle])+'」只有「'+esc(middleSmallCodes[0]+' '+map.small[middleSmallCodes[0]])+'」一個小分類，因此中、小分類的金額會相同。':'';
     const select=(key,title)=>'<label>'+title+'<select data-opcat-select="'+key+'">'+choices(key,available(all,key))+'</select></label>';
     const pills=Object.entries(levels).map(([key,label])=>'<button type="button" data-opcat-level="'+key+'" class="'+(state.level===key?'active':'')+'">'+label+'</button>').join('');
     const rows=groups.map(x=>'<tr><td><b>'+esc(x.label)+'</b><small>'+esc(x.key==='unknown'?'無法安全對照分類':(state.level==='product'?x.path:x.key))+'</small></td><td>'+money(x.sales)+'</td><td>'+money(x.clearance)+'</td><td>'+money(x.waste)+'</td><td>'+percent(x.clearance,x.sales)+'</td><td>'+percent(x.waste,x.sales)+'</td><td>'+x.items.size+'</td></tr>').join('');
@@ -121,6 +122,7 @@
       '<div class="opcat-level"><span>查看層級</span><div>'+pills+'</div></div>'+
       '<p class="opcat-scope">目前加總範圍：'+esc(scope)+'</p>'+
       '<div class="opcat-kpis"><div><small>營業額</small><b>'+money(totals.sales)+'</b></div><div><small>出清金額／率</small><b>'+money(totals.clearance)+'</b><em>'+percent(totals.clearance,totals.sales)+'</em></div><div><small>報廢金額／率</small><b>'+money(totals.waste)+'</b><em>'+percent(totals.waste,totals.sales)+'</em></div><div><small>商品數</small><b>'+totals.items.size+'</b></div></div>'+
+      (deferred?'<p class="opcat-note">較細分類的選項已保留，目前不影響這一層的金額；切回較細層級就會繼續套用。</p>':'')+
       (sameCategoryNote?'<p class="opcat-note">'+sameCategoryNote+'</p>':'')+
       (unknown?'<p class="opcat-warning">'+unknown+' 筆資料無法安全對照分類，請檢查報表部門或更新分類表；未分類資料不會硬塞進其他分類。</p>':'')+
       '<div class="opcat-table"><table><thead><tr><th>'+levels[state.level]+'</th><th>營業額</th><th>出清</th><th>報廢</th><th>出清率</th><th>報廢率</th><th>商品數</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="7">此範圍目前沒有可分析資料。</td></tr>')+'</tbody></table></div></section>';
@@ -138,8 +140,6 @@
   document.addEventListener('click',event=>{
     const el=event.target.closest?.('[data-opcat-level]');if(!el)return;
     state.level=el.dataset.opcatLevel;
-    if(state.level==='large')state.middle=state.small='';
-    else if(state.level==='middle')state.small='';
     update();
   });
   window.opsPilotTagImportedPdf=tagImportedPdf;
