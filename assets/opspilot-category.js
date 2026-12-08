@@ -110,13 +110,18 @@
     if(state.small&&!smallSet.has(state.small))state.small='';
     const filteredRows=selectedRows(all),totals=sum(filteredRows),groups=grouping(filteredRows);
     const unknown=all.filter(x=>!x.place).length;
+    const scope=[state.department&&state.department+' '+map.departments[state.department],state.large&&state.large+' '+map.large[state.large],state.middle&&state.middle+' '+map.middle[state.middle],state.small&&state.small+' '+map.small[state.small]].filter(Boolean).join(' › ')||'全部生鮮部門';
+    const middleSmallCodes=state.middle?Object.keys(map.small).filter(key=>key.slice(0,4)===state.middle):[];
+    const sameCategoryNote=middleSmallCodes.length===1?'分類表中「'+esc(state.middle+' '+map.middle[state.middle])+'」只有「'+esc(middleSmallCodes[0]+' '+map.small[middleSmallCodes[0]])+'」一個小分類，因此中、小分類的金額會相同。':'';
     const select=(key,title)=>'<label>'+title+'<select data-opcat-select="'+key+'">'+choices(key,available(all,key))+'</select></label>';
     const pills=Object.entries(levels).map(([key,label])=>'<button type="button" data-opcat-level="'+key+'" class="'+(state.level===key?'active':'')+'">'+label+'</button>').join('');
     const rows=groups.map(x=>'<tr><td><b>'+esc(x.label)+'</b><small>'+esc(x.key==='unknown'?'無法安全對照分類':(state.level==='product'?x.path:x.key))+'</small></td><td>'+money(x.sales)+'</td><td>'+money(x.clearance)+'</td><td>'+money(x.waste)+'</td><td>'+percent(x.clearance,x.sales)+'</td><td>'+percent(x.waste,x.sales)+'</td><td>'+x.items.size+'</td></tr>').join('');
     return '<section class="opcat-card"><div class="opcat-header"><div><small>CATEGORY ANALYSIS</small><h2>生鮮分類分析</h2><p>依報表的部門與單品編號自動歸類；金額與比例都按所選範圍重新加總。</p></div><span>分類對照 '+esc(map.version)+'</span></div>'+
       '<div class="opcat-filters">'+select('department','部門')+select('large','大分類')+select('middle','中分類')+select('small','小分類')+'</div>'+
       '<div class="opcat-level"><span>查看層級</span><div>'+pills+'</div></div>'+
+      '<p class="opcat-scope">目前加總範圍：'+esc(scope)+'</p>'+
       '<div class="opcat-kpis"><div><small>營業額</small><b>'+money(totals.sales)+'</b></div><div><small>出清金額／率</small><b>'+money(totals.clearance)+'</b><em>'+percent(totals.clearance,totals.sales)+'</em></div><div><small>報廢金額／率</small><b>'+money(totals.waste)+'</b><em>'+percent(totals.waste,totals.sales)+'</em></div><div><small>商品數</small><b>'+totals.items.size+'</b></div></div>'+
+      (sameCategoryNote?'<p class="opcat-note">'+sameCategoryNote+'</p>':'')+
       (unknown?'<p class="opcat-warning">'+unknown+' 筆資料無法安全對照分類，請檢查報表部門或更新分類表；未分類資料不會硬塞進其他分類。</p>':'')+
       '<div class="opcat-table"><table><thead><tr><th>'+levels[state.level]+'</th><th>營業額</th><th>出清</th><th>報廢</th><th>出清率</th><th>報廢率</th><th>商品數</th></tr></thead><tbody>'+ (rows||'<tr><td colspan="7">此範圍目前沒有可分析資料。</td></tr>')+'</tbody></table></div></section>';
   }
@@ -130,7 +135,13 @@
     if(key==='small')state.level=el.value?'product':'small';
     update();
   });
-  document.addEventListener('click',event=>{const el=event.target.closest?.('[data-opcat-level]');if(!el)return;state.level=el.dataset.opcatLevel;update()});
+  document.addEventListener('click',event=>{
+    const el=event.target.closest?.('[data-opcat-level]');if(!el)return;
+    state.level=el.dataset.opcatLevel;
+    if(state.level==='large')state.middle=state.small='';
+    else if(state.level==='middle')state.small='';
+    update();
+  });
   window.opsPilotTagImportedPdf=tagImportedPdf;
   window.opsPilotCategoryAnalysisHtml=analysisHtml;
   window.opsPilotCategoryClassify=classify;
