@@ -14,12 +14,17 @@
     const rows=window.rows;
     const hasCurrent=!!(window.confirmed&&Array.isArray(rows)&&rows.length);
     const hasComparison=!!window.opsPilotComparisonReady?.();
-    if(!hasCurrent&&!hasComparison){
+    const comparing=!!$('#opxApp .opx-nav button[data-page="compare"].active');
+    if(comparing&&!hasComparison){
+      window.alert('請先加入今年的 Top50 銷售報表，再'+action+'銷售分析。');
+      return null;
+    }
+    if(!comparing&&!hasCurrent){
       window.alert(`請先匯入並確認資料，再${action}完整報告。`);
       return null;
     }
     const allSections=window.opsPilotPrintSections?.();
-    const sections=hasCurrent?allSections:allSections?.filter(section=>section.id==='compare');
+    const sections=allSections?.filter(section=>comparing?section.id==='compare':section.id!=='compare');
     if(!sections?.length){
       window.alert('報告尚未準備完成，請稍後再試。');
       return null;
@@ -28,12 +33,12 @@
     const root=document.createElement('div');
     root.id='opxPrintDocument';
     root.setAttribute('aria-hidden','true');
-    const period=hasCurrent?reportPeriod(rows):window.opsPilotComparisonPeriod?.()||'年度對比';
-    root.innerHTML=`<header class="opx-print-intro"><div class="opx-print-brand">OpsPilot｜營運決策系統</div><h1>${hasCurrent?'本期營運分析':'年度銷售差異'}</h1><p>資料期間：${esc(period)}${hasCurrent?'　｜　共 '+rows.length.toLocaleString('zh-TW')+' 筆匯入紀錄':''}</p></header>`+
+    const period=comparing?window.opsPilotComparisonPeriod?.()||'銷售期間未提供':reportPeriod(rows);
+    root.innerHTML=`<header class="opx-print-intro"><div class="opx-print-brand">OpsPilot｜營運決策系統</div><h1>${comparing?'銷售對比':'本期營運分析'}</h1><p>資料期間：${esc(period)}${!comparing?'　｜　共 '+rows.length.toLocaleString('zh-TW')+' 筆匯入紀錄':''}</p></header>`+
       sections.map((section,i)=>`<section class="opx-print-section" data-page="${section.id}"><header><span>章節 ${String(i+1).padStart(2,'0')} / ${sections.length}</span><h2>${esc(section.title)}</h2></header><div class="opx-print-body">${section.html}</div></section>`).join('');
     root.querySelectorAll('details').forEach(detail=>detail.open=true);
     document.body.appendChild(root);
-    return {root,sections,period,count:hasCurrent?rows.length:0};
+    return {root,sections,period,count:comparing?0:rows.length,comparing};
   }
 
   function printAll(){

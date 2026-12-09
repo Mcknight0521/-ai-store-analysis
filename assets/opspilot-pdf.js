@@ -3,7 +3,8 @@
   const text=el=>String(el?.textContent||'').replace(/\s+/g,' ').trim();
   let exporting=false,blobUrl=null;
 
-  function filename(period){
+  function filename(period,comparing=false){
+    if(comparing)return 'OpsPilot_銷售對比_'+period.replace(/[^0-9]+/g,'_').replace(/^_|_$/g,'')+'.pdf';
     const dates=period.match(/\d{4}-\d{2}-\d{2}/g);
     return `OpsPilot_營運分析_${dates?.length>=2?dates[0]+'_'+dates[1]:new Date().toISOString().slice(0,10)}.pdf`;
   }
@@ -86,7 +87,7 @@
       const result=await renderPdf(sections,built.period,message=>{status.textContent=message});
       if(blobUrl)URL.revokeObjectURL(blobUrl);
       blobUrl=URL.createObjectURL(result.blob);
-      const name=filename(built.period);
+      const name=filename(built.period,built.comparing);
       const download=layer.querySelector('#opxPdfDownload');
       download.href=blobUrl;download.download=name;
       layer.querySelector('#opxPdfOpen').href=blobUrl;

@@ -1,171 +1,212 @@
-/* Year comparison uses category totals supplied in the Family Sales Comparison workbook.
-   Product results require two independent SKU sales reports; category totals cannot reveal SKUs. */
+/* Independent sales comparison. Family Sales is a bundled taxonomy, never an upload. */
 (()=>{
-  const map=window.opsPilotAllCategoryMap;
+  const map=window.opsPilotFreshCategoryMap;
   if(!map)return;
   const labels={department:'部門',large:'大分類',middle:'中分類',small:'小分類',product:'單品'};
-  const levels={'部門':'department','大分類':'large','中分類':'middle','小分類':'small'};
-  const state={family:null,store:'',level:'large',sort:'negative',filters:{department:'',large:'',middle:'',small:''},product:{previous:[],current:[]},busy:{family:false,previous:false,current:false},error:{family:'',previous:'',current:''}};
-  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const money=x=>x==null?'—':new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',maximumFractionDigits:0}).format(x);
-  const signed=x=>(x>0?'+':'')+money(x);
-  const rate=(old,now)=>old>0?((now-old)/old*100).toFixed(2)+'%':now>0?'新增':'—';
-  const clean=x=>String(x??'').trim();
-  const num=x=>x==null||x===''||!Number.isFinite(Number(x))?null:Number(x);
-  const monthNames={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
-  function parseFamilyWorkbook(file){
+  const state={previous:null,current:null,level:'product',sort:'negative',
+    filters:{department:'',large:'',middle:'',small:''},busy:false,error:''};
+  const clean=value=>String(value??'').trim();
+  const esc=value=>clean(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const number=value=>value==null||value===''?null:Number(String(value).replace(/,/g,''));
+  const money=value=>new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',maximumFractionDigits:0}).format(value||0);
+  const signed=value=>(value>0?'+':'')+money(value);
+  const percent=(oldValue,newValue)=>oldValue>0?(((newValue-oldValue)/oldValue)*100).toFixed(2)+'%':newValue>0&&oldValue===0?'新增':'—';
+  const pad=(value,width)=>clean(value).padStart(width,'0');
+  const iso=(year,month,day)=>[year,pad(month,2),pad(day,2)].join('-');
+
+  function periodFrom(value){
+    const match=clean(value).replace(/\s/g,'').match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})[-~～至](?:(\d{1,2})[/-])?(\d{1,2})$/);
+    if(!match)throw new Error('SalesDetail 的日期區間讀取失敗，請確認報表。');
+    const year=Number(match[1]),startMonth=Number(match[2]),startDay=Number(match[3]);
+    const endMonth=Number(match[4]||match[2]),endDay=Number(match[5]);
+    const start=new Date(year,startMonth-1,startDay),end=new Date(year,endMonth-1,endDay);
+    if(start.getFullYear()!==year||start.getMonth()+1!==startMonth||start.getDate()!==startDay||
+       end.getFullYear()!==year||end.getMonth()+1!==endMonth||end.getDate()!==endDay||start>end)
+      throw new Error('SalesDetail 的日期區間無效，請確認報表。');
+    return {year,key:[startMonth,startDay,endMonth,endDay].join('-'),
+      label:year+'/'+startMonth+'/'+startDay+'–'+endMonth+'/'+endDay,
+      start:iso(year,startMonth,startDay),end:iso(year,endMonth,endDay)};
+  }
+
+  async function parseTop50(file){
     if(!window.XLSX)throw new Error('Excel 解析元件尚未載入，請重新整理網站。');
-    return file.arrayBuffer().then(buffer=>{
-      const workbook=XLSX.read(buffer,{type:'array',cellFormula:false,cellHTML:false,cellStyles:false});
-      const sheet=workbook.Sheets[workbook.SheetNames[0]];
-      if(!sheet)throw new Error('找不到報表工作表。');
-      const cell=(r,c)=>sheet[XLSX.utils.encode_cell({r:r-1,c:c-1})]?.v??null;
-      const title=clean(cell(1,1));
-      if(!/Family Sales Comparison/i.test(title)||clean(cell(2,1))!=='Dept'||clean(cell(2,6))!=='Type')throw new Error('這不是「Family Sales Comparison」年度分類報表。');
-      const max=XLSX.utils.decode_range(sheet['!ref']).e;
-      const stores=[];
-      for(let c=7;c+2<=max.c+1;c+=3){
-        const name=clean(cell(2,c));
-        if(name&&clean(cell(3,c))&&clean(cell(3,c+1)))stores.push({name,col:c});
-      }
-      if(!stores.length)throw new Error('沒有讀到店別和兩個年度欄位。');
-      const previousYear=Number(cell(3,stores[0].col)),currentYear=Number(cell(3,stores[0].col+1));
-      if(!Number.isInteger(previousYear)||currentYear!==previousYear+1)throw new Error('年度欄位不是連續兩年，請確認報表。');
-      const monthToken=title.match(/Month\s*:\s*([A-Za-z]+)/i)?.[1];
-      const month=monthNames[monthToken?.slice(0,3)]||null;
-      const records=[],seen=new Set();
-      for(let r=4;r<=max.r+1;r++){
-        if(clean(cell(r,6))!=='1-Sales')continue;
-        const dept=clean(cell(r,1)),name=clean(cell(r,4)),kind=levels[clean(cell(r,2))];
-        if(!/^\d{2}$/.test(dept)||!kind||!name)continue;
-        const suffix=kind==='department'?'':clean(cell(r,3)).padStart({large:1,middle:2,small:3}[kind],'0');
-        const code=dept+suffix,key=kind+'|'+code;
-        if(seen.has(key))throw new Error('分類編號重複：'+code+'，請檢查報表。');
-        seen.add(key);
-        const amounts={};
-        for(const store of stores)amounts[store.name]=[num(cell(r,store.col)),num(cell(r,store.col+1))];
-        records.push({kind,code,department:dept,name,amounts});
-      }
-      if(!records.some(x=>x.kind==='small'))throw new Error('沒有讀到大、中、小分類的銷售列。');
-      return {name:file.name,previousYear,currentYear,month,stores:stores.map(x=>x.name),records};
-    });
-  }
-  function productYear(rows){
-    const years=new Set();
-    for(const r of rows){
-      for(const v of [r.periodStart,r.periodEnd,r.date]){
-        const y=v instanceof Date?v.getFullYear():Number(clean(v).slice(0,4));
-        if(y>=2000&&y<=2100)years.add(y);
-      }
+    const workbook=XLSX.read(await file.arrayBuffer(),{type:'array',cellFormula:false,cellHTML:false,cellStyles:false});
+    const sheetName=workbook.SheetNames.find(name=>name.toLowerCase()==='salesdetail');
+    const sheet=workbook.Sheets[sheetName];
+    if(!sheet?.['!ref'])throw new Error('找不到 SalesDetail 工作表；請上傳完整的 Top50 銷售檔。');
+    const cell=(row,col)=>sheet[col+row]?.v??null;
+    if(clean(cell(1,'A'))!=='日期'||clean(cell(1,'B'))!=='Dp'||
+       clean(cell(1,'C'))!=='Item Code'||clean(cell(1,'D'))!=='Sub Code'||
+       clean(cell(1,'H'))!=='Sales Amount之總計')
+      throw new Error('SalesDetail 欄位格式不符，無法安全計算銷售。');
+    const lastRow=XLSX.utils.decode_range(sheet['!ref']).e.r+1;
+    const rows=[];let period=null,invalid=0;
+    for(let n=2;n<=lastRow;n++){
+      const rawDept=cell(n,'B'),rawSku=cell(n,'C'),rawSales=cell(n,'H');
+      if(rawDept==null&&rawSku==null&&rawSales==null)continue;
+      const department=pad(rawDept,2),sku=pad(rawSku,6),sub=pad(cell(n,'D')??'001',3);
+      const sales=number(rawSales);
+      if(!/^\d{2}$/.test(department)||!/^\d{6}$/.test(sku)||
+         !/^\d{3}$/.test(sub)||sales==null||!Number.isFinite(sales)){invalid++;continue}
+      const rowPeriod=periodFrom(cell(n,'A'));
+      if(period&&period.key!==rowPeriod.key)throw new Error('同一檔案含不同日期區間，請分開上傳。');
+      if(period&&period.year!==rowPeriod.year)throw new Error('同一檔案含不同年度，請分開上傳。');
+      period=rowPeriod;
+      const row={department,sku,sub,item:clean(cell(n,'E'))||sku,
+        qty:number(cell(n,'G'))||0,sales,cost:number(cell(n,'I'))||0,gm:number(cell(n,'J'))||0};
+      row.place=window.opsPilotCategoryClassify?.({sku,departmentCode:department})||null;
+      rows.push(row);
     }
-    if(years.size>1)throw new Error('這份單品報表跨越不同年度，請分開上傳。');
-    return [...years][0]||null;
+    if(invalid)throw new Error('SalesDetail 有 '+invalid+' 筆明細缺少可辨識的部門、商品碼或金額；已停止計算。');
+    if(!rows.length)throw new Error('SalesDetail 沒有可分析的商品明細。');
+    return {name:file.name,fingerprint:[file.name,file.size,file.lastModified].join('|'),year:period.year,period,rows,
+      unmapped:rows.filter(row=>!row.place).length,
+      departments:new Set(rows.map(row=>row.department)).size};
   }
-  function productMonths(rows){
-    return [...new Set(rows.flatMap(row=>[row.periodStart,row.periodEnd]).map(value=>Number(clean(value).slice(5,7))).filter(value=>value>=1&&value<=12))];
-  }
-  function productRows(role){return state.product[role].flatMap(f=>f.rows)}
+
+  function allRows(){return [...(state.previous?.rows||[]),...(state.current?.rows||[])]}
   function observed(){
-    const rows=state.family?.records||[];
-    return {department:new Set(rows.map(x=>x.department)),large:new Set(rows.filter(x=>x.kind==='large').map(x=>x.code)),middle:new Set(rows.filter(x=>x.kind==='middle').map(x=>x.code)),small:new Set(rows.filter(x=>x.kind==='small').map(x=>x.code))};
+    const seen={department:new Set(),large:new Set(),middle:new Set(),small:new Set()};
+    for(const row of allRows()){
+      seen.department.add(row.department);
+      if(row.place)for(const kind of ['large','middle','small'])seen[kind].add(row.place[kind]);
+    }
+    return seen;
   }
   function options(kind,seen){
-    const parent=state.filters,dict=kind==='department'?map.departments:map[kind];
-    const codes=[...seen[kind]].filter(code=>{
-      if(kind==='department')return true;
-      if(parent.department&&!code.startsWith(parent.department))return false;
-      if(['middle','small'].includes(kind)&&parent.large&&!code.startsWith(parent.large))return false;
-      if(kind==='small'&&parent.middle&&!code.startsWith(parent.middle))return false;
+    const f=state.filters,dict=kind==='department'?map.departments:map[kind];
+    const codes=[...seen[kind]].filter(code=>
+      (kind==='department'||!f.department||code.startsWith(f.department))&&
+      (!['middle','small'].includes(kind)||!f.large||code.startsWith(f.large))&&
+      (kind!=='small'||!f.middle||code.startsWith(f.middle))).sort();
+    return '<option value="">全部'+labels[kind]+'</option>'+
+      codes.map(code=>'<option value="'+esc(code)+'"'+(f[kind]===code?' selected':'')+'>'+
+        esc(code+(dict[code]?' '+dict[code]:''))+'</option>').join('');
+  }
+  function scoped(file){
+    const f=state.filters,level=state.level;
+    return (file?.rows||[]).filter(row=>{
+      if(f.department&&row.department!==f.department)return false;
+      if(level==='department')return true;
+      if(f.large&&row.place?.large!==f.large)return false;
+      if(level==='large')return true;
+      if(f.middle&&row.place?.middle!==f.middle)return false;
+      if(level==='middle')return true;
+      if(f.small&&row.place?.small!==f.small)return false;
       return true;
-    }).sort();
-    return '<option value="">全部'+labels[kind]+'</option>'+codes.map(code=>'<option value="'+esc(code)+'"'+(parent[kind]===code?' selected':'')+'>'+esc(code+' '+(dict[code]||''))+'</option>').join('');
+    });
   }
-  function filterCode(code,kind){
-    const f=state.filters;
-    if(f.department&&!code.startsWith(f.department))return false;
-    if(kind==='department')return true;
-    if(f.large&&!code.startsWith(f.large))return false;
-    if(kind==='large')return true;
-    if(f.middle&&!code.startsWith(f.middle))return false;
-    if(kind==='middle')return true;
-    if(f.small&&!code.startsWith(f.small))return false;
-    return true;
+  function keyFor(row){
+    if(state.level==='product')return row.department+'|'+row.sku+'|'+row.sub;
+    if(state.level==='department')return row.department;
+    return row.place?.[state.level]||row.department+'|unknown';
   }
+  function titleFor(row,key){
+    if(state.level==='product')return {name:row.item,code:row.department+' / '+row.sku+' / '+row.sub};
+    if(state.level==='department')return {name:map.departments[key]||'部門 '+key,code:key};
+    if(!row.place)return {name:'未對照分類（'+row.department+'）',code:row.department};
+    return {name:map[state.level][key]||key,code:key};
+  }
+  function group(rows){
+    const groups=new Map();
+    for(const row of rows){
+      const key=keyFor(row);
+      if(!groups.has(key))groups.set(key,{key,...titleFor(row,key),sales:0,qty:0,gm:0});
+      const item=groups.get(key);
+      item.sales+=row.sales;item.qty+=row.qty;item.gm+=row.gm;
+      if(state.level==='product')item.name=row.item||item.name;
+    }
+    return groups;
+  }
+  function total(rows,field){return rows.reduce((sum,row)=>sum+row[field],0)}
   function scope(){
-    const f=state.filters,path=[];
-    for(const key of ['department','large','middle','small']){
-      if(key==='middle'&&['department','large'].includes(state.level))break;
-      if(key==='small'&&!['small','product'].includes(state.level))break;
-      if(key==='large'&&state.level==='department')break;
-      if(f[key])path.push(f[key]+' '+(key==='department'?map.departments:map[key])[f[key]]);
+    const f=state.filters,parts=[];
+    for(const kind of ['department','large','middle','small']){
+      if(kind==='large'&&state.level==='department')break;
+      if(kind==='middle'&&['department','large'].includes(state.level))break;
+      if(kind==='small'&&!['small','product'].includes(state.level))break;
+      if(f[kind])parts.push(f[kind]+' '+((kind==='department'?map.departments:map[kind])[f[kind]]||''));
     }
-    return path.join(' › ')||'全部部門';
+    return parts.join(' › ')||'全部部門';
   }
-  function familyList(){
-    const f=state.family;
-    if(!f||!state.store)return [];
-    return f.records.filter(x=>x.kind===state.level&&filterCode(x.code,x.kind)).map(x=>{
-      const [a,b]=x.amounts[state.store]||[null,null];
-      return {code:x.code,name:x.name,previous:a??0,current:b??0,missingPrevious:a==null,missingCurrent:b==null};
-    });
+  function fileSlot(role){
+    const file=state[role];
+    return '<div><h3>'+(file?file.year+' 年':state.current?'另一年度待加入':'等待報表')+'</h3>'+
+      (file?'<p class="yoy-fileinfo">'+esc(file.name)+'<br>'+esc(file.period.label)+' ｜ '+file.rows.length.toLocaleString()+
+        ' 筆 ｜ '+file.departments+' 個部門'+
+        (file.unmapped?' ｜ '+file.unmapped+' 筆分類未對照':'')+
+        ' <button type="button" data-yoy-remove="'+role+'">移除</button></p>':
+        '<p class="yoy-fileinfo">等待銷售報表</p>')+'</div>';
   }
-  function productList(){
-    const previous=productRows('previous'),current=productRows('current'),items=new Map();
-    for(const [side,rows] of [['previous',previous],['current',current]]){
-      for(const row of rows){
-        const place=window.opsPilotCategoryClassify?.(row),dept=place?.department||clean(row.departmentCode)||(map.departments[clean(row.sku).slice(0,2)]?clean(row.sku).slice(0,2):'?');
-        const sku=clean(row.sku),key=dept+'|'+(sku||clean(row.item));
-        if((!sku&&!row.item)||(dept==='?'&&/^\d{6}$/.test(sku)))continue;
-        if(!items.has(key))items.set(key,{code:sku||key,name:clean(row.item)||sku,department:dept,place,previous:0,current:0});
-        const item=items.get(key);if(side==='current')item.name=clean(row.item)||item.name;
-        if(place)item.place=place;
-        item[side]+=Number(row.sales||0);
-      }
+  function salesSection(currentRows){
+    if(!state.current)return '<section class="yoy-card"><h2>今年銷售</h2><p class="yoy-empty">先加入今年的 Top50 報表，即可分析全部 SalesDetail。</p></section>';
+    const items=[...group(currentRows).values()].sort((a,b)=>b.sales-a.sales||a.key.localeCompare(b.key)).slice(0,10);
+    const productCount=new Set(currentRows.map(row=>row.department+'|'+row.sku+'|'+row.sub)).size;
+    return '<section class="yoy-card"><div class="yoy-head"><div><small>CURRENT SALES</small><h2>'+state.current.year+
+      ' 銷售 Top 10</h2><p>'+esc(state.current.period.label)+' ｜ 依未稅銷售額排序；讀取 SalesDetail 的全部明細。</p></div></div>'+
+      '<div class="yoy-kpis"><div><small>未稅銷售額</small><b>'+money(total(currentRows,'sales'))+'</b></div>'+
+      '<div><small>銷售數量</small><b>'+new Intl.NumberFormat('zh-TW').format(total(currentRows,'qty'))+'</b></div>'+
+      '<div><small>毛利額</small><b>'+money(total(currentRows,'gm'))+'</b></div>'+
+      '<div><small>商品數</small><b>'+productCount.toLocaleString()+'</b></div></div>'+
+      '<div class="yoy-table sales-table"><table><thead><tr><th>'+labels[state.level]+'</th><th>銷售數量</th><th>未稅銷售額</th><th>毛利額</th></tr></thead><tbody>'+
+      (items.length?items.map((item,index)=>'<tr><td><b>'+(index+1)+'. '+esc(item.name)+'</b><small>'+esc(item.code)+'</small></td>'+
+        '<td>'+new Intl.NumberFormat('zh-TW').format(item.qty)+'</td><td>'+money(item.sales)+'</td><td>'+money(item.gm)+'</td></tr>').join(''):
+        '<tr><td colspan="4">此範圍沒有銷售資料。</td></tr>')+'</tbody></table></div></section>';
+  }
+  function differenceSection(previousRows,currentRows){
+    let html='<section class="yoy-card"><div class="yoy-head"><div><small>YEAR OVER YEAR</small><h2>同期銷售差異 Top 10</h2>'+
+      '<p>差額＝今年未稅銷售額－去年未稅銷售額。</p></div></div>'+
+      '<div class="yoy-controls"><div class="yoy-level"><span>排序</span><div>'+
+      '<button type="button" data-yoy-sort="positive" class="'+(state.sort==='positive'?'active':'')+'">成長最多</button>'+
+      '<button type="button" data-yoy-sort="negative" class="'+(state.sort==='negative'?'active':'')+'">衰退最多</button></div></div></div>';
+    if(!state.current||!state.previous)return html+'<p class="yoy-empty">再加入另一年度同期的 Top50 報表，就能計算差異。</p></section>';
+    const previous=group(previousRows),current=group(currentRows),items=new Map();
+    for(const [key,item] of previous)items.set(key,{...item,previous:item.sales,current:0});
+    for(const [key,item] of current){
+      if(!items.has(key))items.set(key,{...item,previous:0,current:item.sales});
+      else Object.assign(items.get(key),{name:item.name,code:item.code,current:item.sales});
     }
-    return [...items.values()].filter(item=>{
-      const p=item.place,f=state.filters;
-      if(f.department&&item.department!==f.department)return false;
-      for(const key of ['large','middle','small'])if(f[key]&&p?.[key]!==f[key])return false;
-      return true;
-    });
-  }
-  function compareRows(){
-    const all=state.level==='product'?productList():familyList();
-    const sum=key=>all.reduce((total,x)=>total+x[key],0);
-    const previous=sum('previous'),current=sum('current');
-    const sorted=all.filter(x=>state.sort==='positive'?x.current-x.previous>0:x.current-x.previous<0).sort((a,b)=>{
-      const da=a.current-a.previous,db=b.current-b.previous;
-      return (state.sort==='positive'?db-da:da-db)||a.code.localeCompare(b.code);
-    });
-    return {all,previous,current,top:sorted.slice(0,10)};
+    const delta=total(currentRows,'sales')-total(previousRows,'sales');
+    const top=[...items.values()].filter(item=>(state.sort==='positive'?item.current-item.previous>0:item.current-item.previous<0))
+      .sort((a,b)=>(state.sort==='positive'?
+        (b.current-b.previous)-(a.current-a.previous):
+        (a.current-a.previous)-(b.current-b.previous))||a.key.localeCompare(b.key)).slice(0,10);
+    html+='<div class="yoy-kpis"><div><small>'+state.previous.year+' 未稅銷售額</small><b>'+money(total(previousRows,'sales'))+'</b></div>'+
+      '<div><small>'+state.current.year+' 未稅銷售額</small><b>'+money(total(currentRows,'sales'))+'</b></div>'+
+      '<div><small>金額差異</small><b class="'+(delta<0?'down':'up')+'">'+signed(delta)+'</b></div>'+
+      '<div><small>增減率</small><b>'+percent(total(previousRows,'sales'),total(currentRows,'sales'))+'</b></div></div>'+
+      '<div class="yoy-table difference-table"><table><thead><tr><th>'+labels[state.level]+'</th><th>'+state.previous.year+'</th><th>'+state.current.year+
+      '</th><th>差額</th><th>增減率</th></tr></thead><tbody>'+
+      (top.length?top.map((item,index)=>{const diff=item.current-item.previous;
+        return '<tr><td><b>'+(index+1)+'. '+esc(item.name)+'</b><small>'+esc(item.code)+'</small></td>'+
+          '<td>'+money(item.previous)+'</td><td>'+money(item.current)+'</td>'+
+          '<td class="'+(diff<0?'down':'up')+'">'+signed(diff)+'</td><td>'+percent(item.previous,item.current)+'</td></tr>';
+      }).join(''):'<tr><td colspan="5">此範圍沒有'+(state.sort==='positive'?'正':'負')+'向差異。</td></tr>')+
+      '</tbody></table></div>';
+    return html+'</section>';
   }
   function render(){
-    const family=state.family,ready=state.level==='product'?state.product.previous.length&&state.product.current.length:!!family;
     const seen=observed(),f=state.filters;
-    if(f.department&&!seen.department.has(f.department))f.department='';
-    for(const kind of ['large','middle','small'])if(f[kind]&&!seen[kind].has(f[kind]))f[kind]='';
-    const select=kind=>'<label>'+labels[kind]+'<select data-yoy-filter="'+kind+'">'+options(kind,seen)+'</select></label>';
-    const upload='<section class="yoy-card"><div class="yoy-head"><div><small>YEAR COMPARISON</small><h2>年度銷售對照表</h2><p>選擇整合了兩年分類銷售的 Excel；依店別與部門查看差異。</p></div></div><label class="yoy-file"><input type="file" data-yoy-family accept=".xlsx,.xls,.xlsm">'+(state.busy.family?'正在讀取…':'選擇年度分類對照 Excel')+'</label>'+(family?'<p class="yoy-fileinfo">'+esc(family.name)+'　｜　'+family.previousYear+' vs '+family.currentYear+(family.month?'　'+family.month+' 月':'')+'　｜　'+family.records.length.toLocaleString()+' 個分類</p>':'<p class="yoy-fileinfo">上傳同時含去年與今年金額的 Family Sales Comparison 報表。</p>')+(state.error.family?'<p class="yoy-error">'+esc(state.error.family)+'</p>':'')+'</section>';
-    const years=family?[family.previousYear,family.currentYear]:[state.product.previous[0]?.year||'去年',state.product.current[0]?.year||'今年'];
-    const productUploads=state.level!=='product'?'':'<section class="yoy-card"><h3>單品銷售報表</h3><p class="yoy-help">分類對照表不含單品。請分別加入兩年的單品銷售報表，才能比較單品差異；可分次加入不同部門。</p><div class="yoy-product-files">'+['previous','current'].map((role,i)=>'<div><label class="yoy-file"><input type="file" data-yoy-products="'+role+'" multiple accept=".pdf,.xlsx,.xls,.csv,.tsv">加入'+esc(years[i])+'單品銷售</label>'+state.product[role].map((entry,j)=>'<p class="yoy-fileinfo">'+esc(entry.name)+' ・ '+entry.rows.length+' 筆 <button type="button" data-yoy-remove="'+role+'|'+j+'" aria-label="移除'+esc(entry.name)+'">移除</button></p>').join('')+(state.busy[role]?'<p class="yoy-fileinfo">正在讀取…</p>':'')+(state.error[role]?'<p class="yoy-error">'+esc(state.error[role])+'</p>':'')+'</div>').join('')+'</div></section>';
-    const controls='<section class="yoy-card"><div class="yoy-head"><div><small>DIFFERENCE RANKING</small><h2>銷售差異 Top 10</h2><p>金額差異＝今年營業額－去年營業額；增減率以去年金額為基準。</p></div></div><div class="yoy-filters"><label>店別<select data-yoy-store>'+((family?.stores||[]).map(name=>'<option value="'+esc(name)+'"'+(state.store===name?' selected':'')+'>'+esc(name)+'</option>').join('')||'<option>等待報表</option>')+'</select></label>'+['department','large','middle','small'].map(select).join('')+'</div><div class="yoy-controls"><div class="yoy-level"><span>查看層級</span><div>'+Object.entries(labels).map(([key,label])=>'<button type="button" data-yoy-level="'+key+'" class="'+(state.level===key?'active':'')+'">'+label+'</button>').join('')+'</div></div><div class="yoy-level"><span>排序</span><div><button type="button" data-yoy-sort="positive" class="'+(state.sort==='positive'?'active':'')+'">成長最多</button><button type="button" data-yoy-sort="negative" class="'+(state.sort==='negative'?'active':'')+'">衰退最多</button></div></div></div><p class="yoy-scope">目前加總範圍：'+esc(scope())+'</p>';
-    const data=ready?compareRows():null;
-    const note=state.level==='product'?'單品數字依上傳的兩年單品銷售報表計算；請確認兩年為同一家店、同一期間。分類數字依所選店別的年度對照表。':family&&state.level!=='department'?'各分類層級在原報表已各自加總，不會把大、中、小分類相加。':'';
-    let body='';
-    if(!ready)body='<p class="yoy-empty">'+(state.level==='product'?'請加入去年與今年的單品銷售報表，再查看單品 Top 10。':'請先上傳年度分類對照 Excel。')+'</p>';
-    else{
-      const previous=data.previous,current=data.current,delta=current-previous;
-      const periodMismatch=state.level==='product'&&state.product.previous.some(x=>x.year&&family&&x.year!==family.previousYear)||state.level==='product'&&state.product.current.some(x=>x.year&&family&&x.year!==family.currentYear);
-      let coverage='';
-      if(family&&state.level!=='product'&&state.level!=='department'&&!f.large&&!f.middle&&!f.small){
-        const parents=family.records.filter(row=>row.kind==='department'&&(!f.department||row.code===f.department));
-        const total=side=>parents.reduce((sum,row)=>sum+(row.amounts[state.store]?.[side]??0),0);
-        const gaps=[[family.previousYear,total(0)-previous],[family.currentYear,total(1)-current]].filter(([,amount])=>Math.abs(amount)>=1);
-        if(gaps.length)coverage='<p class="yoy-help">來源報表此層分類加總與部門總額有差異：'+gaps.map(([year,amount])=>year+' 差 '+signed(amount)).join('；')+'。畫面依原報表各層金額顯示，未自行補差。</p>';
-      }
-      body=(periodMismatch?'<p class="yoy-error">單品報表的年度與分類對照表不同，請確認是否選錯檔案。</p>':'')+'<div class="yoy-kpis"><div><small>'+esc(years[0])+'營業額</small><b>'+money(previous)+'</b></div><div><small>'+esc(years[1])+'營業額</small><b>'+money(current)+'</b></div><div><small>金額差異</small><b class="'+(delta<0?'down':'up')+'">'+signed(delta)+'</b></div><div><small>增減率</small><b>'+rate(previous,current)+'</b></div></div>'+(note?'<p class="yoy-help">'+esc(note)+'</p>':'')+coverage+'<div class="yoy-table"><table><thead><tr><th>'+labels[state.level]+'</th><th>'+esc(years[0])+'</th><th>'+esc(years[1])+'</th><th>差額</th><th>增減率</th></tr></thead><tbody>'+(data.top.length?data.top.map(row=>{const d=row.current-row.previous;return '<tr><td><b>'+esc(row.name)+'</b><small>'+esc(row.code)+'</small></td><td>'+money(row.previous)+'</td><td>'+money(row.current)+'</td><td class="'+(d<0?'down':'up')+'">'+signed(d)+'</td><td>'+rate(row.previous,row.current)+'</td></tr>'}).join(''):'<tr><td colspan="5">此範圍沒有'+(state.sort==='positive'?'正':'負')+'向差異。</td></tr>')+'</tbody></table></div>';
-    }
-    return upload+productUploads+controls+body+'</section>';
+    for(const kind of ['department','large','middle','small'])if(f[kind]&&!seen[kind].has(f[kind]))f[kind]='';
+    const choose=kind=>'<label>'+labels[kind]+'<select data-yoy-filter="'+kind+'">'+options(kind,seen)+'</select></label>';
+    const currentRows=scoped(state.current),previousRows=scoped(state.previous);
+    const unmapped=allRows().filter(row=>!row.place).length;
+    const upload='<section class="yoy-card yoy-upload-card"><div class="yoy-head"><div><small>TOP50 SALES</small><h2>銷售報表</h2>'+
+      '<p>可一次選兩份，也可分次加入；依 SalesDetail 的年份自動分辨，不看檔名與上傳順序。Family Sales 分類對照已內建。</p></div></div>'+
+      '<label class="yoy-file"><input type="file" data-yoy-files multiple accept=".xlsm,.xlsx,.xls">'+
+      (state.busy?'正在讀取…':'加入 Top50 銷售報表')+'</label>'+
+      (state.error?'<p class="yoy-error">'+esc(state.error)+'</p>':'')+
+      '<div class="yoy-product-files">'+fileSlot('previous')+fileSlot('current')+'</div>'+
+      '<p class="yoy-help">只讀 SalesDetail 全部部門，包含被篩選隱藏的列；本報表沒有店別欄位，請確認兩份檔案來自同一家店。</p></section>';
+    const controls='<section class="yoy-card"><div class="yoy-head"><div><small>SALES SCOPE</small><h2>銷售範圍</h2>'+
+      '<p>依內建分類表對照商品；沒有對照的部門仍保留金額。</p></div></div>'+
+      '<div class="yoy-filters">'+['department','large','middle','small'].map(choose).join('')+'</div>'+
+      '<div class="yoy-level"><span>查看層級</span><div>'+Object.entries(labels).map(([key,label])=>
+        '<button type="button" data-yoy-level="'+key+'" class="'+(state.level===key?'active':'')+'">'+label+'</button>').join('')+'</div></div>'+
+      '<p class="yoy-scope">目前範圍：'+esc(scope())+'</p>'+
+      (unmapped?'<p class="yoy-help">'+unmapped+' 筆明細沒有分類對照：部門和單品照常計算，分類層級以各部門的「未對照分類」保留，不會併入其他分類。</p>':'')+
+      '</section>';
+    return upload+controls+salesSection(currentRows)+differenceSection(previousRows,currentRows);
   }
   function refresh(){
     if(!document.querySelector('#opxApp .opx-nav button[data-page="compare"].active'))return;
@@ -173,67 +214,63 @@
     if(base)base.innerHTML=html;
     if(stable)stable.innerHTML=html;
   }
-  async function addProductFiles(role,files){
-    if(!['previous','current'].includes(role)||state.busy[role])return;
-    state.busy[role]=true;state.error[role]='';refresh();
+  async function addFiles(files){
+    if(!files?.length||state.busy)return;
+    state.busy=true;state.error='';refresh();
     try{
-      for(const file of files){
-        const key=[file.name,file.size,file.lastModified].join('|');
-        if(state.product[role].some(x=>x.key===key))continue;
-        if(state.product[role==='previous'?'current':'previous'].some(x=>x.key===key))throw new Error('同一份單品報表不能同時用於去年與今年。');
-        const result=await window.opsPilotParseComparisonSales(file);
-        const year=productYear(result.rows),expected=state.family?.[role==='previous'?'previousYear':'currentYear'];
-        if(year&&expected&&year!==expected)throw new Error(file.name+' 的年度是 '+year+'，不是 '+expected+'。');
-        const months=productMonths(result.rows);
-        if(state.family?.month&&months.length&&months.some(month=>month!==state.family.month))throw new Error(file.name+' 的月份與年度對照表不一致。');
-        const opposite=state.product[role==='previous'?'current':'previous'];
-        if(year&&opposite.some(entry=>entry.year===year))throw new Error('兩邊的單品報表年份相同，請確認去年與今年檔案。');
-        if(months.length&&opposite.some(entry=>entry.months.length&&entry.months.some(month=>!months.includes(month))))throw new Error('兩邊的單品報表月份不同，請選擇相同期間。');
-        state.product[role].push({key,name:file.name,year,months,rows:result.rows});
+      const parsed=[];
+      for(const file of files)parsed.push(await parseTop50(file));
+      const years=new Map();
+      for(const item of [state.previous,state.current,...parsed].filter(Boolean)){
+        if(years.has(item.year)){
+          if(years.get(item.year).fingerprint===item.fingerprint)continue;
+          throw new Error('收到兩份 '+item.year+' 年報表；請先移除舊檔，或確認檔案內的年份。');
+        }
+        years.set(item.year,item);
       }
-    }catch(error){state.error[role]=String(error?.message||error)}
-    finally{state.busy[role]=false;refresh()}
-  }
-  async function addFamilyFile(file){
-    if(!file||state.busy.family)return;
-    state.busy.family=true;state.error.family='';refresh();
-    try{
-      const next=await parseFamilyWorkbook(file);
-      state.family=next;
-      state.store=next.stores.find(x=>x.toLowerCase()===file.name.split(/[ _]/)[0].toLowerCase())||next.stores.find(x=>x==='4SR')||next.stores[0];
-      state.filters={department:'',large:'',middle:'',small:''};
-      state.level='large';
-    }catch(error){state.error.family=String(error?.message||error)}
-    finally{state.busy.family=false;refresh()}
+      const sorted=[...years.values()].sort((a,b)=>a.year-b.year);
+      if(sorted.length>2)throw new Error('此頁一次比較兩個年度；請先移除不需要的報表。');
+      if(sorted.length===2){
+        if(sorted[1].year!==sorted[0].year+1)throw new Error('請選擇連續兩年的銷售報表。');
+        if(sorted[0].period.key!==sorted[1].period.key)
+          throw new Error('兩份報表日期區間不同：'+sorted[0].period.label+'、'+sorted[1].period.label+'。請選相同月日。');
+      }
+      state.previous=sorted.length===2?sorted[0]:null;
+      state.current=sorted[sorted.length-1]||null;
+    }catch(error){state.error=String(error?.message||error)}
+    finally{state.busy=false;refresh()}
   }
   document.addEventListener('change',event=>{
     const el=event.target;
-    if(el.matches?.('[data-yoy-family]')){const file=el.files?.[0];el.value='';if(file)addFamilyFile(file);return}
-    if(el.matches?.('[data-yoy-products]')){const files=[...(el.files||[])];el.value='';if(files.length)addProductFiles(el.dataset.yoyProducts,files);return}
-    if(el.matches?.('[data-yoy-store]')){state.store=el.value;refresh();return}
+    if(el.matches?.('[data-yoy-files]')){const files=[...(el.files||[])];el.value='';if(files.length)addFiles(files);return}
     if(el.matches?.('[data-yoy-filter]')){
-      const key=el.dataset.yoyFilter;state.filters[key]=el.value;
-      if(key==='department')state.filters.large=state.filters.middle=state.filters.small='';
-      if(key==='large')state.filters.middle=state.filters.small='';
-      if(key==='middle')state.filters.small='';
-      state.level=key;refresh();
+      const kind=el.dataset.yoyFilter;state.filters[kind]=el.value;
+      if(kind==='department')state.filters.large=state.filters.middle=state.filters.small='';
+      if(kind==='large')state.filters.middle=state.filters.small='';
+      if(kind==='middle')state.filters.small='';
+      refresh();
     }
   });
   document.addEventListener('click',event=>{
-    const btn=event.target.closest?.('[data-yoy-level],[data-yoy-sort],[data-yoy-remove]');if(!btn)return;
-    if(btn.dataset.yoyLevel){state.level=btn.dataset.yoyLevel;refresh()}
-    if(btn.dataset.yoySort){state.sort=btn.dataset.yoySort;refresh()}
-    if(btn.dataset.yoyRemove){const [role,index]=btn.dataset.yoyRemove.split('|');state.product[role]?.splice(Number(index),1);refresh()}
+    const button=event.target.closest?.('[data-yoy-level],[data-yoy-sort],[data-yoy-remove]');
+    if(!button)return;
+    if(button.dataset.yoyLevel)state.level=button.dataset.yoyLevel;
+    if(button.dataset.yoySort)state.sort=button.dataset.yoySort;
+    if(button.dataset.yoyRemove){
+      state[button.dataset.yoyRemove]=null;
+      if(state.previous&&!state.current){state.current=state.previous;state.previous=null}
+    }
+    refresh();
   });
   window.opsPilotComparisonHtml=render;
-  window.opsPilotComparisonReady=()=>!!state.family||!!(state.product.previous.length&&state.product.current.length);
-  window.opsPilotComparisonPeriod=()=>state.family?state.family.previousYear+' vs '+state.family.currentYear+(state.family.month?'・'+state.family.month+' 月':''):'去年 vs 今年';
+  window.opsPilotComparisonReady=()=>!!state.current;
+  window.opsPilotComparisonPeriod=()=>[state.previous?.period.label,state.current?.period.label].filter(Boolean).join(' vs ')||'銷售期間未提供';
   window.opsPilotComparisonPrintHtml=()=>{
     const wrap=document.createElement('div');wrap.innerHTML=render();
-    wrap.querySelector('.yoy-card')?.remove();
-    wrap.querySelectorAll('.yoy-product-files,.yoy-file,.yoy-fileinfo,.yoy-error').forEach(node=>node.remove());
+    wrap.querySelector('.yoy-upload-card')?.remove();
+    wrap.querySelectorAll('.yoy-file,.yoy-error').forEach(node=>node.remove());
     return wrap.innerHTML;
   };
-  window.opsPilotComparisonAddFamily=addFamilyFile;
-  window.opsPilotComparisonAddProducts=addProductFiles;
+  window.opsPilotComparisonAddFiles=addFiles;
+  window.opsPilotParseTop50=parseTop50;
 })();
