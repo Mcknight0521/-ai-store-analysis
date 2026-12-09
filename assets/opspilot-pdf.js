@@ -3,7 +3,8 @@
   const text=el=>String(el?.textContent||'').replace(/\s+/g,' ').trim();
   let exporting=false,blobUrl=null;
 
-  function filename(period,comparing=false){
+  function filename(period,comparing=false,integrated=false){
+    if(integrated)return 'OpsPilot_整合報告_'+period.replace(/[^0-9]+/g,'_').replace(/^_|_$/g,'')+'.pdf';
     if(comparing)return 'OpsPilot_銷售對比_'+period.replace(/[^0-9]+/g,'_').replace(/^_|_$/g,'')+'.pdf';
     const dates=period.match(/\d{4}-\d{2}-\d{2}/g);
     return `OpsPilot_營運分析_${dates?.length>=2?dates[0]+'_'+dates[1]:new Date().toISOString().slice(0,10)}.pdf`;
@@ -17,8 +18,12 @@
     stage.innerHTML=`<main class="opx-main">${hero?.outerHTML||`<div class="opx-hero"><h1>${section.title}</h1></div>`}<div class="opx-pdf-content">${section.html}</div></main>`;
     const title=stage.querySelector('.opx-hero h1');
     if(title)title.textContent=section.title;
-    const status=stage.querySelector('.opx-hero .opx-status');
-    if(status)status.textContent=period;
+    const heroBox=stage.querySelector('.opx-hero');
+    if(heroBox){
+      let status=heroBox.querySelector('.opx-status');
+      if(!status){status=document.createElement('div');status.className='opx-status';heroBox.appendChild(status)}
+      status.textContent=period;
+    }
     stage.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
     stage.querySelectorAll('details').forEach(detail=>detail.open=true);
     // Preserve the current sort. Shorten only the copied category detail tables.
@@ -87,7 +92,7 @@
       const result=await renderPdf(sections,built.period,message=>{status.textContent=message});
       if(blobUrl)URL.revokeObjectURL(blobUrl);
       blobUrl=URL.createObjectURL(result.blob);
-      const name=filename(built.period,built.comparing);
+      const name=filename(built.period,built.comparing,built.integrated);
       const download=layer.querySelector('#opxPdfDownload');
       download.href=blobUrl;download.download=name;
       layer.querySelector('#opxPdfOpen').href=blobUrl;

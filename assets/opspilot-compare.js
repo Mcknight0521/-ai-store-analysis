@@ -138,28 +138,13 @@
         ' <button type="button" data-yoy-remove="'+role+'">移除</button></p>':
         '<p class="yoy-fileinfo">等待銷售報表</p>')+'</div>';
   }
-  function salesSection(currentRows){
-    if(!state.current)return '<section class="yoy-card"><h2>今年銷售</h2><p class="yoy-empty">先加入今年的 Top50 報表，即可分析全部 SalesDetail。</p></section>';
-    const items=[...group(currentRows).values()].sort((a,b)=>b.sales-a.sales||a.key.localeCompare(b.key)).slice(0,10);
-    const productCount=new Set(currentRows.map(row=>row.department+'|'+row.sku+'|'+row.sub)).size;
-    return '<section class="yoy-card"><div class="yoy-head"><div><small>CURRENT SALES</small><h2>'+state.current.year+
-      ' 銷售 Top 10</h2><p>'+esc(state.current.period.label)+' ｜ 依未稅銷售額排序；讀取 SalesDetail 的全部明細。</p></div></div>'+
-      '<div class="yoy-kpis"><div><small>未稅銷售額</small><b>'+money(total(currentRows,'sales'))+'</b></div>'+
-      '<div><small>銷售數量</small><b>'+new Intl.NumberFormat('zh-TW').format(total(currentRows,'qty'))+'</b></div>'+
-      '<div><small>毛利額</small><b>'+money(total(currentRows,'gm'))+'</b></div>'+
-      '<div><small>商品數</small><b>'+productCount.toLocaleString()+'</b></div></div>'+
-      '<div class="yoy-table sales-table"><table><thead><tr><th>'+labels[state.level]+'</th><th>銷售數量</th><th>未稅銷售額</th><th>毛利額</th></tr></thead><tbody>'+
-      (items.length?items.map((item,index)=>'<tr><td><b>'+(index+1)+'. '+esc(item.name)+'</b><small>'+esc(item.code)+'</small></td>'+
-        '<td>'+new Intl.NumberFormat('zh-TW').format(item.qty)+'</td><td>'+money(item.sales)+'</td><td>'+money(item.gm)+'</td></tr>').join(''):
-        '<tr><td colspan="4">此範圍沒有銷售資料。</td></tr>')+'</tbody></table></div></section>';
-  }
   function differenceSection(previousRows,currentRows){
     let html='<section class="yoy-card"><div class="yoy-head"><div><small>YEAR OVER YEAR</small><h2>同期銷售差異 Top 10</h2>'+
       '<p>差額＝今年未稅銷售額－去年未稅銷售額。</p></div></div>'+
       '<div class="yoy-controls"><div class="yoy-level"><span>排序</span><div>'+
       '<button type="button" data-yoy-sort="positive" class="'+(state.sort==='positive'?'active':'')+'">成長最多</button>'+
       '<button type="button" data-yoy-sort="negative" class="'+(state.sort==='negative'?'active':'')+'">衰退最多</button></div></div></div>';
-    if(!state.current||!state.previous)return html+'<p class="yoy-empty">再加入另一年度同期的 Top50 報表，就能計算差異。</p></section>';
+    if(!state.current||!state.previous)return html+'<p class="yoy-empty">請加入去年和今年同期的兩份 Top50 報表，才能計算差異。</p></section>';
     const previous=group(previousRows),current=group(currentRows),items=new Map();
     for(const [key,item] of previous)items.set(key,{...item,previous:item.sales,current:0});
     for(const [key,item] of current){
@@ -206,7 +191,30 @@
       '<p class="yoy-scope">目前範圍：'+esc(scope())+'</p>'+
       (unmapped?'<p class="yoy-help">'+unmapped+' 筆明細沒有分類對照：部門和單品照常計算，分類層級以各部門的「未對照分類」保留，不會併入其他分類。</p>':'')+
       '</section>';
-    return upload+controls+salesSection(currentRows)+differenceSection(previousRows,currentRows);
+    return upload+controls+differenceSection(previousRows,currentRows);
+  }
+  function reportHtml(){
+    if(!state.previous||!state.current)return '';
+    const totals=file=>total(file.rows,'sales');
+    const old=totals(state.previous),now=totals(state.current),delta=now-old;
+    const departments=new Map();
+    for(const [file,kind] of [[state.previous,'previous'],[state.current,'current']]){
+      for(const row of file.rows){
+        if(!departments.has(row.department))departments.set(row.department,{code:row.department,previous:0,current:0});
+        departments.get(row.department)[kind]+=row.sales;
+      }
+    }
+    const ranked=[...departments.values()].map(x=>({...x,delta:x.current-x.previous}));
+    const rank=(title,items)=>'<div class="opx-report-rank"><h4>'+title+'</h4>'+
+      (items.length?items.map((x,i)=>'<div><span>'+(i+1)+'. '+esc(map.departments[x.code]||'部門 '+x.code)+'</span><b class="'+(x.delta<0?'down':'up')+'">'+signed(x.delta)+'</b></div>').join(''):
+        '<p>沒有符合的部門。</p>')+'</div>';
+    return '<section class="opx-report-block"><div class="opx-report-block-head"><div><small>TOP50 · YEAR OVER YEAR</small><h3>同期銷售對比</h3><p>'+esc(state.previous.period.label)+' vs '+esc(state.current.period.label)+' ｜ 全部部門、未稅銷售額</p></div></div>'+
+      '<div class="opx-report-metrics"><div><span>'+state.previous.year+' 銷售</span><b>'+money(old)+'</b></div>'+
+      '<div><span>'+state.current.year+' 銷售</span><b>'+money(now)+'</b></div>'+
+      '<div><span>金額差異</span><b class="'+(delta<0?'down':'up')+'">'+signed(delta)+'</b></div>'+
+      '<div><span>增減率</span><b>'+percent(old,now)+'</b></div></div>'+
+      '<div class="opx-report-ranks">'+rank('成長最多的部門',ranked.filter(x=>x.delta>0).sort((a,b)=>b.delta-a.delta).slice(0,3))+
+      rank('衰退最多的部門',ranked.filter(x=>x.delta<0).sort((a,b)=>a.delta-b.delta).slice(0,3))+'</div></section>';
   }
   function refresh(){
     if(!document.querySelector('#opxApp .opx-nav button[data-page="compare"].active'))return;
@@ -263,7 +271,8 @@
     refresh();
   });
   window.opsPilotComparisonHtml=render;
-  window.opsPilotComparisonReady=()=>!!state.current;
+  window.opsPilotComparisonReady=()=>!!(state.previous&&state.current);
+  window.opsPilotComparisonReportHtml=reportHtml;
   window.opsPilotComparisonPeriod=()=>[state.previous?.period.label,state.current?.period.label].filter(Boolean).join(' vs ')||'銷售期間未提供';
   window.opsPilotComparisonPrintHtml=()=>{
     const wrap=document.createElement('div');wrap.innerHTML=render();

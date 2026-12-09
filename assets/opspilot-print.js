@@ -15,16 +15,29 @@
     const hasCurrent=!!(window.confirmed&&Array.isArray(rows)&&rows.length);
     const hasComparison=!!window.opsPilotComparisonReady?.();
     const comparing=!!$('#opxApp .opx-nav button[data-page="compare"].active');
+    const reporting=!!$('#opxApp .opx-nav button[data-page="report"].active');
     if(comparing&&!hasComparison){
-      window.alert('請先加入今年的 Top50 銷售報表，再'+action+'銷售分析。');
+      window.alert('請先加入去年與今年同期的兩份 Top50 報表，再'+action+'銷售對比。');
       return null;
     }
-    if(!comparing&&!hasCurrent){
+    if(reporting&&!hasCurrent&&!hasComparison){
+      window.alert(`請先在總覽或對比頁匯入資料，再${action}整合報告。`);
+      return null;
+    }
+    if(!comparing&&!reporting&&!hasCurrent){
       window.alert(`請先匯入並確認資料，再${action}完整報告。`);
       return null;
     }
     const allSections=window.opsPilotPrintSections?.();
-    const sections=allSections?.filter(section=>comparing?section.id==='compare':section.id!=='compare');
+    const sections=allSections?.filter(section=>comparing?section.id==='compare':
+      section.id==='report'?(reporting||hasCurrent):
+      section.id==='compare'?(reporting&&hasComparison):hasCurrent)
+      .map(section=>{
+        if(section.id!=='executive')return section;
+        const wrapper=document.createElement('div');wrapper.innerHTML=section.html;
+        wrapper.querySelectorAll('.opx-import-card').forEach(card=>card.remove());
+        return {...section,html:wrapper.innerHTML};
+      });
     if(!sections?.length){
       window.alert('報告尚未準備完成，請稍後再試。');
       return null;
@@ -33,12 +46,12 @@
     const root=document.createElement('div');
     root.id='opxPrintDocument';
     root.setAttribute('aria-hidden','true');
-    const period=comparing?window.opsPilotComparisonPeriod?.()||'銷售期間未提供':reportPeriod(rows);
-    root.innerHTML=`<header class="opx-print-intro"><div class="opx-print-brand">OpsPilot｜營運決策系統</div><h1>${comparing?'銷售對比':'本期營運分析'}</h1><p>資料期間：${esc(period)}${!comparing?'　｜　共 '+rows.length.toLocaleString('zh-TW')+' 筆匯入紀錄':''}</p></header>`+
+    const period=[hasCurrent&&!comparing?reportPeriod(rows):'',(comparing||(reporting&&hasComparison))?window.opsPilotComparisonPeriod?.():''].filter(Boolean).join(' ｜ ');
+    root.innerHTML=`<header class="opx-print-intro"><div class="opx-print-brand">OpsPilot｜營運決策系統</div><h1>${reporting?'整合報告':comparing?'銷售對比':'本期營運分析'}</h1><p>資料期間：${esc(period)}${hasCurrent&&!comparing?'　｜　共 '+rows.length.toLocaleString('zh-TW')+' 筆營運匯入紀錄':''}</p></header>`+
       sections.map((section,i)=>`<section class="opx-print-section" data-page="${section.id}"><header><span>章節 ${String(i+1).padStart(2,'0')} / ${sections.length}</span><h2>${esc(section.title)}</h2></header><div class="opx-print-body">${section.html}</div></section>`).join('');
     root.querySelectorAll('details').forEach(detail=>detail.open=true);
     document.body.appendChild(root);
-    return {root,sections,period,count:comparing?0:rows.length,comparing};
+    return {root,sections,period,count:hasCurrent&&!comparing?rows.length:0,comparing,integrated:reporting};
   }
 
   function printAll(){
