@@ -26,26 +26,25 @@ jobs:
           python-version: '3.x'
       - name: Apply complete UI rebuild
         run: python scripts/apply_v7_product_shell.py
-      - name: Verify rebuild refs
+      - name: Verify ordered asset refs
         run: |
-          grep -q 'assets/opspilot-rebuild.css?v=15.0.1' index.html
-          grep -q 'assets/opspilot-rebuild.js?v=15.0.2' index.html
-          grep -q 'assets/opspilot-scrollfix.js?v=15.0.4' index.html
-          grep -q 'assets/opspilot-ux-v16.css?v=16.0.0' index.html
-          grep -q 'assets/opspilot-ux-v16.js?v=16.0.0' index.html
-          grep -q 'assets/opspilot-v17.css?v=17.0.0' index.html
-          grep -q 'assets/opspilot-v17-fix.css?v=17.2.0' index.html
-          grep -q 'assets/opspilot-v17.js?v=17.4.0' index.html
-          ! grep -q 'assets/opspilot-eventfix.js?v=' index.html
-          ! grep -q 'assets/opspilot-v7.css?v=' index.html
-          ! grep -q 'assets/opspilot-structure.css?v=' index.html
-          ! grep -q 'assets/opspilot-display.css?v=' index.html
+          python - <<'PY'
+          from pathlib import Path
+          from scripts.apply_v7_product_shell import css_assets, js_assets
+          html = Path('index.html').read_text(encoding='utf-8')
+          for assets in (css_assets, js_assets):
+              positions = [html.index('assets/' + name + '?v=') for name, _ in assets]
+              assert positions == sorted(positions)
+              assert all(html.count('assets/' + name + '?v=') == 1 for name, _ in assets)
+          for old in ('opspilot-eventfix.js', 'opspilot-v7.css', 'opspilot-structure.css', 'opspilot-display.css'):
+              assert 'assets/' + old + '?v=' not in html
+          PY
       - name: Commit generated index
         run: |
           if git diff --quiet -- index.html; then exit 0; fi
           git config user.name "opspilot-ui-bot"
           git config user.email "actions@users.noreply.github.com"
           git add index.html
-          git commit -m "Build OpsPilot v17.4 import refresh fix"
+          git commit -m "Keep OpsPilot asset links in order"
           git pull --rebase
           git push
