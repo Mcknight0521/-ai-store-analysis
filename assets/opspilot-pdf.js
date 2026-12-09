@@ -66,7 +66,7 @@
     const layer=document.createElement('div');
     layer.id='opxPdfDialog';
     layer.className='opx-pdf-dialog';
-    layer.innerHTML='<div class="opx-pdf-panel" role="dialog" aria-modal="true" aria-labelledby="opxPdfTitle"><h2 id="opxPdfTitle">製作完整 PDF</h2><p id="opxPdfStatus" role="status">正在整理六個頁面…</p><div class="opx-pdf-actions" hidden><a class="opx-pdf-primary" id="opxPdfDownload">下載 PDF</a><button type="button" id="opxPdfShare" hidden>分享／存到檔案</button><a id="opxPdfOpen" target="_blank" rel="noopener">開啟 PDF</a></div><p class="opx-pdf-hint" hidden>若手機沒有直接下載，請按「分享／存到檔案」；也可以先開啟 PDF 再使用分享功能。</p><button type="button" class="opx-pdf-close" id="opxPdfClose" disabled>關閉</button></div>';
+    layer.innerHTML='<div class="opx-pdf-panel" role="dialog" aria-modal="true" aria-labelledby="opxPdfTitle"><h2 id="opxPdfTitle">製作完整 PDF</h2><p id="opxPdfStatus" role="status">正在整理頁面…</p><div class="opx-pdf-actions" hidden><a class="opx-pdf-primary" id="opxPdfDownload">下載 PDF</a><button type="button" id="opxPdfShare" hidden>分享／存到檔案</button><a id="opxPdfOpen" target="_blank" rel="noopener">開啟 PDF</a></div><p class="opx-pdf-hint" hidden>若手機沒有直接下載，請按「分享／存到檔案」；也可以先開啟 PDF 再使用分享功能。</p><button type="button" class="opx-pdf-close" id="opxPdfClose" disabled>關閉</button></div>';
     document.body.appendChild(layer);
     return layer;
   }

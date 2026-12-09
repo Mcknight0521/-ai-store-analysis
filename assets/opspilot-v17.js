@@ -19,7 +19,7 @@ let lastHTML='',lastPage='',timer=0;
 function build(page){if(page==='executive')return executiveHTML();if(page==='overview')return overviewHTML();if(page==='analysis')return analysisHTML();return $('#opxView')?.innerHTML||''}
 window.opsPilotPrintSections=()=>window.opsPilotSnapshotSections().map(section=>({
  ...section,
- html:section.id==='executive'?executiveHTML(section.html):section.id==='overview'?overviewHTML():section.id==='analysis'?analysisHTML():section.html
+ html:section.id==='executive'?executiveHTML(section.html):section.id==='overview'?overviewHTML():section.id==='analysis'?analysisHTML():section.id==='compare'?window.opsPilotComparisonPrintHtml?.()||section.html:section.html
 }));
 function renderPage(page,force=false){const stable=ensureStable();if(!stable)return;const html=build(page);if(!force&&page===lastPage&&html===lastHTML)return;lastPage=page;lastHTML=html;stable.innerHTML=html;stable.dataset.page=page}
 function render(force=false){renderPage(current(),force)}
