@@ -54,8 +54,32 @@
     return {root,sections,period,count:hasCurrent&&!comparing?rows.length:0,comparing,integrated:reporting};
   }
 
+  function preparePrintSummary(root){
+    const limit=(containerSelector,rowSelector,count)=>{
+      root.querySelectorAll(containerSelector).forEach(container=>{
+        [...container.querySelectorAll(rowSelector)].slice(count).forEach(row=>row.remove());
+      });
+    };
+    // The live page keeps its full detail. Only the copied print document is shortened.
+    root.querySelectorAll('details,.opcat-filters,.opcat-level,.opcat-sort,.opcat-more,.opcat-impact-form,.yoy-filters,.yoy-controls,.yoy-product-files,.yoy-file,.opx-report-department').forEach(node=>node.remove());
+    limit('.opcat-table tbody','tr',5);
+    limit('.opcat-rank ol','li',5);
+    limit('.opx-list','.opx-row',5);
+    limit('.v17-ranklist','.v17-rankrow',5);
+    limit('.yoy-table tbody','tr',10);
+    root.querySelectorAll('.opx-print-section:not([data-page="compare"]) .opx-section h3').forEach(title=>{
+      title.textContent=title.textContent.replace(/Top\s*10/gi,'Top 5');
+    });
+    root.querySelectorAll('.opx-print-section:not([data-page="compare"]) .opx-pill').forEach(pill=>{
+      if(/TOP\s*(?:10|20)/i.test(pill.textContent))pill.textContent='TOP 5';
+    });
+    root.querySelector('.opx-print-intro p')?.insertAdjacentHTML('beforeend','<span class="opx-print-note">列印摘要：排行最多 5 筆，分類明細最多 5 筆，同期對比最多 10 筆。</span>');
+  }
+
   function printAll(){
-    if(!buildDocument())return;
+    const built=buildDocument();
+    if(!built)return;
+    preparePrintSummary(built.root);
     window.print();
   }
 
@@ -66,7 +90,7 @@
     const button=document.createElement('button');
     button.type='button';
     button.className='opx-btn opx-print-btn';
-    button.setAttribute('aria-label','列印完整分析');
+    button.setAttribute('aria-label','列印摘要報告');
     button.innerHTML=`${icon}<span>列印</span>`;
     button.addEventListener('click',printAll);
     actions.appendChild(button);

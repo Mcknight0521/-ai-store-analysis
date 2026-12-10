@@ -8,7 +8,7 @@ css_assets = [
     ("opspilot-ux-v16.css", "16.0.0"),
     ("opspilot-v17.css", "17.0.0"),
     ("opspilot-v17-fix.css", "17.2.0"),
-    ("opspilot-print.css", "1.2.2"),
+    ("opspilot-print.css", "1.2.4"),
     ("opspilot-category.css", "1.0.1"),
     ("opspilot-compare.css", "1.0.0"),
 ]
@@ -23,7 +23,7 @@ js_assets = [
     ("opspilot-scrollfix.js", "15.0.4"),
     ("opspilot-ux-v16.js", "16.0.1"),
     ("opspilot-v17.js", "17.5.1"),
-    ("opspilot-print.js", "1.1.1"),
+    ("opspilot-print.js", "1.2.1"),
     ("jspdf.umd.min.js", "2.5.2"),
     ("html2canvas.min.js", "1.4.1"),
     ("opspilot-pdf.js", "1.1.2"),
