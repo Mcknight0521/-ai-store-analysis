@@ -3279,6 +3279,11 @@ Object.defineProperty(window,'rows',{get:()=>rows});
   });
 
   window.addEventListener('hashchange',fromHash);
+  // A saved tab or home-screen shortcut can retain the last section's hash.
+  // Start each new page load at 總覽, then keep normal in-page hash navigation.
+  if(location.hash!=='#executive'){
+    history.replaceState(history.state,'',location.pathname+location.search+'#executive');
+  }
   fromHash();
 })();
 </script>
