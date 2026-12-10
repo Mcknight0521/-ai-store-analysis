@@ -3,7 +3,7 @@
   const map=window.opsPilotFreshCategoryMap;
   if(!map)return;
   const levels={large:'大分類',middle:'中分類',small:'小分類',product:'單品'};
-  const state={department:'',large:'',middle:'',small:'',level:'large'};
+  const state={department:'',large:'',middle:'',small:'',level:'large',discountDraft:'',discountTenths:null,sourceRows:null};
   const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const money=value=>value==null?'—':new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',maximumFractionDigits:0}).format(value);
   const percent=(part,total)=>part!=null&&total>0?(part/total*100).toFixed(2)+'%':'—';
@@ -97,7 +97,32 @@
     }
     return [...grouped.values()].map(x=>({...x,...sum(x.records)})).sort((a,b)=>(b.sales??-Infinity)-(a.sales??-Infinity)||a.key.localeCompare(b.key));
   }
+  function marginImpact(totals){
+    const sales=totals.sales;
+    const discount=state.discountTenths==null?null:state.discountTenths/10;
+    const clearanceLoss=discount!=null&&totals.clearance!=null?
+      totals.clearance*(1/discount-1):null;
+    // The inventory adjustment report contains cost amounts, including reversals.
+    const wasteLoss=totals.waste;
+    const share=value=>value!=null&&sales!=null&&sales>0?percent(value,sales):'—';
+    const amount=value=>value==null?'—':money(value);
+    const combined=clearanceLoss!=null&&wasteLoss!=null?clearanceLoss+wasteLoss:null;
+    const discountLabel=discount==null?'填寫折數並送出後計算':
+      '已套用 '+state.discountTenths+' 折（原價的 '+Number((discount*100).toFixed(2))+'%）';
+    return '<section class="opcat-impact" aria-label="出清與報廢毛利影響">'+
+      '<div class="opcat-impact-head"><div><h3>出清與報廢的毛利影響</h3><p>依目前選定的範圍計算，以下百分比皆以該範圍實際營業額為分母。</p></div></div>'+
+      '<form class="opcat-impact-form" data-opcat-discount-form novalidate><label for="opcat-discount">出清折數 <small>7 代表 7 折（原價的 70%）</small></label>'+
+      '<div class="opcat-impact-entry"><input id="opcat-discount" name="discount" type="number" inputmode="decimal" min="0.01" max="10" step="any" placeholder="例如 7" value="'+esc(state.discountDraft)+'" aria-describedby="opcat-discount-error"><span>折</span><button type="submit">送出計算</button></div>'+
+      '<small class="opcat-impact-error" id="opcat-discount-error" role="alert" hidden></small></form>'+
+      '<div class="opcat-impact-grid" aria-live="polite">'+
+      '<article class="opcat-impact-item clearance"><span>出清少收毛利額（估算）</span><strong>'+amount(clearanceLoss)+'</strong><b>占營業額 '+share(clearanceLoss)+'</b><small>'+discountLabel+'</small></article>'+
+      '<article class="opcat-impact-item waste"><span>報廢毛利損失淨額</span><strong>'+amount(wasteLoss)+'</strong><b>占營業額 '+share(wasteLoss)+'</b><small>直接採用報廢調整金額（含沖回）</small></article>'+
+      '<article class="opcat-impact-item combined"><span>兩項合計毛利損失（估算）</span><strong>'+amount(combined)+'</strong><b>占營業額 '+share(combined)+'</b><small>出清少收毛利額＋報廢損失淨額</small></article></div>'+
+      '<p class="opcat-impact-note">出清少收毛利額＝出清成交額 ÷（折數 ÷ 10）－出清成交額；報廢依庫存調整單成本淨額。出清以同一折數、相同商品可原價售出為估算前提；占營業額比例不等同實際部門毛利率下降。</p></section>';
+  }
   function analysisHtml(){
+    const currentRows=window.rows;
+    if(state.sourceRows!==currentRows){state.sourceRows=currentRows;state.discountDraft='';state.discountTenths=null}
     const all=matchingRecords();
     const known=[...new Set(all.filter(x=>x.place).map(x=>x.place.department))];
     if(state.department&&!known.includes(state.department))state.department='';
@@ -122,6 +147,7 @@
       '<div class="opcat-level"><span>查看層級</span><div>'+pills+'</div></div>'+
       '<p class="opcat-scope">目前加總範圍：'+esc(scope)+'</p>'+
       '<div class="opcat-kpis"><div><small>營業額</small><b>'+money(totals.sales)+'</b></div><div><small>出清金額／率</small><b>'+money(totals.clearance)+'</b><em>'+percent(totals.clearance,totals.sales)+'</em></div><div><small>報廢金額／率</small><b>'+money(totals.waste)+'</b><em>'+percent(totals.waste,totals.sales)+'</em></div><div><small>商品數</small><b>'+totals.items.size+'</b></div></div>'+
+      marginImpact(totals)+
       (deferred?'<p class="opcat-note">較細分類的選項已保留，目前不影響這一層的金額；切回較細層級就會繼續套用。</p>':'')+
       (sameCategoryNote?'<p class="opcat-note">'+sameCategoryNote+'</p>':'')+
       (unknown?'<p class="opcat-warning">'+unknown+' 筆資料無法安全對照分類，請檢查報表部門或更新分類表；未分類資料不會硬塞進其他分類。</p>':'')+
@@ -140,6 +166,29 @@
   document.addEventListener('click',event=>{
     const el=event.target.closest?.('[data-opcat-level]');if(!el)return;
     state.level=el.dataset.opcatLevel;
+    update();
+  });
+  document.addEventListener('input',event=>{
+    if(event.target.matches?.('#v17StableView[data-page="analysis"] #opcat-discount')){
+      state.discountDraft=event.target.value;
+      const error=event.target.closest('form')?.querySelector('.opcat-impact-error');
+      if(error){error.hidden=true;error.textContent=''}
+    }
+  });
+  document.addEventListener('submit',event=>{
+    const form=event.target.closest?.('#v17StableView[data-page="analysis"] [data-opcat-discount-form]');
+    if(!form)return;
+    event.preventDefault();
+    const field=form.elements.discount,error=form.querySelector('.opcat-impact-error');
+    const raw=field.value.trim(),tenths=Number(raw);
+    state.discountDraft=raw;
+    if(!raw||!Number.isFinite(tenths)||tenths<=0||tenths>10){
+      error.textContent='請輸入大於 0、最多 10 的折數，例如 7 代表七折。';
+      error.hidden=false;
+      field.focus();
+      return;
+    }
+    state.discountTenths=tenths;
     update();
   });
   window.opsPilotTagImportedPdf=tagImportedPdf;
