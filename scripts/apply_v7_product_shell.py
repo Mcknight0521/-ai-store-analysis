@@ -27,7 +27,7 @@ js_assets = [
     ("jspdf.umd.min.js", "2.5.2"),
     ("html2canvas.min.js", "1.4.1"),
     ("opspilot-pdf.js", "1.1.2"),
-    ("opspilot-ppt.js", "1.0.0"),
+    ("opspilot-ppt.js", "1.1.0"),
 ]
 
 
