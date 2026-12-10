@@ -556,7 +556,7 @@ html,body{background:var(--v6-bg)!important;color:var(--v6-ink)!important}.conte
 <link rel="stylesheet" href="assets/opspilot-v17.css?v=17.0.0">
 <link rel="stylesheet" href="assets/opspilot-v17-fix.css?v=17.2.1">
 <link rel="stylesheet" href="assets/opspilot-print.css?v=1.2.2">
-<link rel="stylesheet" href="assets/opspilot-category.css?v=1.1.0">
+<link rel="stylesheet" href="assets/opspilot-category.css?v=1.2.1">
 <link rel="stylesheet" href="assets/opspilot-compare.css?v=1.3.0">
 </head>
 <body>
@@ -924,7 +924,7 @@ const aliases={
  inventory:['庫存','剩餘庫存','庫存量','現有庫存','stock','inventory','on hand'],
  category:['分類','品類','小分類','大分類','部門','category','department']
 };
-let staged=[], rows=[], mapping={}, confirmed=false, analysisMode='sku';
+let staged=[], stagedInventoryAdjustments=[], stagedBcifCoverage=null, rows=[], mapping={}, confirmed=false, analysisMode='sku';
 let importedFileKeys=new Set(), failedFileRows=new Map(), importBatchQueue=Promise.resolve(), importGeneration=0;
 function norm(s){return String(s??'').trim().toLowerCase().replace(/\s+/g,' ')}
 function findMapping(headers){
@@ -1337,6 +1337,7 @@ function normalize(raw,map){
   departmentCode:r.departmentCode||null,
   sourceFile:r.sourceFile||null,
   sourceType:r.sourceType||null,
+  reportFamily:r.reportFamily||null,
   detailCode:r.detailCode||r.detail||null,
   qty:map.qty?toNum(r[map.qty]):null,
   sales:map.sales?toNum(r[map.sales]):null,
@@ -1422,6 +1423,10 @@ async function parseFile(file){
   const ext=detectFileKind(file);
   if(['png','jpg','jpeg','webp'].includes(ext)){
     throw new Error('圖片檔已辨識。目前此版本尚未接 OCR；不會假裝讀懂圖片內容。');
+  }
+  if(['xlsx','xlsm'].includes(ext)&&window.opsPilotParseKnownWorkbook){
+    const known=await window.opsPilotParseKnownWorkbook(file);
+    if(known)return known;
   }
   const apiSupported=['pdf','xlsx','xls','xlsm','ods','csv','tsv','txt'];
   if(apiSupported.includes(ext)){
@@ -2175,7 +2180,7 @@ $('#prevImportStep').onclick=()=>setImportStep(importStep-1);
 
 $('#clearImport').onclick=()=>{
   importGeneration++;importedFileKeys.clear();failedFileRows.clear();
-  staged=[];mapping={};
+  staged=[];stagedInventoryAdjustments=[];stagedBcifCoverage=null;mapping={};
   $('#fileList').innerHTML='';
   $('#pickFiles').textContent='選擇檔案';
   $('#mappingBox').style.display='none';$('#qualityBox').style.display='none';
@@ -2284,6 +2289,10 @@ function buildImportPreview(){
   if(c.week)notes.push('可用：逐日日期／平假日相關分析');
   if(c.periodAnalysis)notes.push('可用：期間彙總／日均分析');
   if(c.loss)notes.push('可用：損耗相關分析');
+  if(staged.some(row=>row.reportFamily==='top50-sales'))
+    notes.push('TOP50 只讀 SalesDetail 全部商品；檔案沒有店別欄位，請確認與其他報表來自同一家店。');
+  if(staged.some(row=>row.reportFamily==='bcif-waste'))
+    notes.push('BCIF 的 C+I 盤點調整與報廢分開呈現，不併入報廢或銷售。');
   $('#importWarning').hidden=false;
   $('#importWarning').innerHTML=notes.join('<br>');
 }
@@ -2295,6 +2304,24 @@ function handleFiles(files){
   const job=importBatchQueue.catch(()=>{}).then(()=>appendFiles(batch,generation));
   importBatchQueue=job.catch(()=>{});
   return job;
+}
+
+function validateKnownImportBatch(raw){
+  const incoming=raw[0]?.reportFamily||'';
+  const previous=staged.find(row=>row.reportFamily)?.reportFamily||'';
+  if(!incoming&&!previous)return;
+  const incomingPeriod=raw.find(row=>row.periodStart&&row.periodEnd);
+  const previousPeriod=staged.find(row=>row.periodStart&&row.periodEnd);
+  if(incomingPeriod&&previousPeriod&&
+    (incomingPeriod.periodStart!==previousPeriod.periodStart||incomingPeriod.periodEnd!==previousPeriod.periodEnd))
+    throw new Error('報表期間不同：'+previousPeriod.periodStart+'～'+previousPeriod.periodEnd+
+      ' 與 '+incomingPeriod.periodStart+'～'+incomingPeriod.periodEnd+'。請分批分析，不要合併占比。');
+  if((incoming==='top50-sales'&&staged.some(row=>row.sales!=null))||
+     (previous==='top50-sales'&&raw.some(row=>row.sales!=null)))
+    throw new Error('TOP50 已包含該期間的銷售明細，請不要與另一份銷售報表同批匯入，以免營業額重複加總。');
+  if((incoming==='bcif-waste'&&staged.some(row=>row.waste!=null))||
+     (previous==='bcif-waste'&&raw.some(row=>row.waste!=null)))
+    throw new Error('BCIF 已包含報廢明細，請不要與另一份報廢調整單同批匯入，以免重複加總。');
 }
 
 async function appendFiles(files,generation){
@@ -2321,10 +2348,14 @@ async function appendFiles(files,generation){
       const raw=await parseFile(f);
       if(generation!==importGeneration)return;
       if(!Array.isArray(raw)||!raw.length)throw new Error('沒有取得可用資料列');
+      validateKnownImportBatch(raw);
       if(typeof window.opsPilotTagImportedPdf==='function')await window.opsPilotTagImportedPdf(f,raw);
       if(generation!==importGeneration)return;
-      staged.push(...raw);importedFileKeys.add(fileKey);failedFileRows.delete(fileKey);successCount++;
       const meta=raw.importMeta||raw.pdfMeta||{};
+      staged.push(...raw);
+      if(Array.isArray(meta.inventoryAdjustments))stagedInventoryAdjustments.push(...meta.inventoryAdjustments);
+      if(meta.parser==='bcif-monthly-v1')stagedBcifCoverage=meta.coverageDepartments||[];
+      importedFileKeys.add(fileKey);failedFileRows.delete(fileKey);successCount++;
       window.__opsImportContext.sourceTypes.add(meta.sourceType||'unknown');
       if(meta.validation)window.__opsImportContext.fileValidations.push({file:f.name,status:meta.validation.status||'unverified',confidence:meta.confidence,validation:meta.validation,totals:meta.apiTotals||null,documentType:meta.documentType||'',requiresReview:!!meta.requiresReview});
       let detail=`讀取成功・${raw.length.toLocaleString()} 筆`;
@@ -2341,6 +2372,10 @@ async function appendFiles(files,generation){
         if(meta.ignoredSubtotals)detail+=`・已排除 ${Number(meta.ignoredSubtotals).toLocaleString()} 個小分類總計`;
         if(meta.verification?.sales&&meta.verification?.qty&&meta.verification?.clearance)detail+='・總計核對通過';
       }
+      if(meta.parser==='top50-salesdetail-v1')
+        detail+='・SalesDetail 全部商品・'+Number(meta.departments||0)+' 個部門';
+      if(meta.parser==='bcif-monthly-v1')
+        detail+='・報廢 '+Number(meta.wasteRows||0).toLocaleString()+' 筆・C+I '+Number(meta.inventoryRows||0).toLocaleString()+' 筆（分開分析）';
       if(meta.sourceType==='pdf'){
         if(raw.pdfMeta?.reportType==='庫存調整單'){
           detail+='・庫存調整明細';
@@ -2494,6 +2529,8 @@ function updateImportReadiness(headers=[]){
 let pendingConfirmedRows=null;
 function finishConfirmedImport(nextRows,periodMode){
   rows=nextRows;
+  window.opsPilotInventoryAdjustments=stagedInventoryAdjustments.slice();
+  window.opsPilotBcifCoverage=stagedBcifCoverage?stagedBcifCoverage.slice():null;
   window.__opsPeriodMode=periodMode||{mode:'row-dates'};
   const sig=window.__opsImportContext?.signature;
   if(sig)saveRememberedMapping(sig,mapping);
@@ -2503,10 +2540,22 @@ function finishConfirmedImport(nextRows,periodMode){
   toast(`已確認 ${rows.length.toLocaleString()} 筆資料`);
   // The next visit to Import starts a fresh analysis; files are additive only
   // until the user confirms this batch.
-  importGeneration++;importedFileKeys.clear();failedFileRows.clear();staged=[];mapping={};
+  importGeneration++;importedFileKeys.clear();failedFileRows.clear();staged=[];stagedInventoryAdjustments=[];stagedBcifCoverage=null;mapping={};
   $('#fileList').innerHTML='';$('#pickFiles').textContent='選擇檔案';
   $('#nextImportStep').disabled=true;$('#confirmImport').disabled=true;
 }
+window.opsPilotWasteScopeComparable=(department='')=>{
+  const coverage=window.opsPilotBcifCoverage;
+  if(!coverage)return true;
+  const saleRows=(window.rows||[]).filter(row=>row.sales!=null);
+  const wasteRows=(window.rows||[]).filter(row=>row.reportFamily==='bcif-waste'&&row.waste!=null);
+  const sales=new Set(saleRows.map(row=>String(row.departmentCode||'').trim()).filter(Boolean));
+  const waste=new Set(wasteRows.map(row=>String(row.departmentCode||'').trim()).filter(Boolean));
+  if(!saleRows.length||sales.size===0)return false;
+  if(department)return coverage.includes(department)&&sales.has(department);
+  return saleRows.every(row=>row.departmentCode&&coverage.includes(String(row.departmentCode)))&&
+    [...waste].every(code=>sales.has(code));
+};
 
 function getKnownMissingDates(){
  const fv=window.__opsImportContext?.fileValidations||[];
@@ -2656,7 +2705,8 @@ function getPlans(){try{return JSON.parse(localStorage.getItem('opsImprovementPl
 function renderAll(){
  const c=detectCapabilities(rows);
  const a=aggregate(rows), loss=sumOptional(a.waste,a.clearance);
- const lr=(a.sales!=null&&a.sales!==0&&loss!=null)?loss/a.sales:null;
+ const scopeComparable=window.opsPilotWasteScopeComparable?.()??true;
+ const lr=(scopeComparable&&a.sales!=null&&a.sales!==0&&loss!=null)?loss/a.sales:null;
  const skuGroups=groupBy(rows,r=>r.item||r.sku||'未命名品項');
  const skuStats=[...skuGroups].map(([name,rr])=>{
    const x={name,...aggregate(rr)};
@@ -2673,7 +2723,7 @@ function renderAll(){
 
  $('#kpiSales').textContent=maybeMoney(a.sales);
  $('#kpiLoss').textContent=maybeMoney(loss);
- $('#kpiLossRate').textContent=lr==null?'無資料':`損耗率 ${pct(lr)}`;
+ $('#kpiLossRate').textContent=lr==null?(scopeComparable?'無資料':'涵蓋部門不同'):`損耗率 ${pct(lr)}`;
  $('#kpiTopSku').textContent=topLoss?topLoss.name:'無資料';
  $('#kpiTopSkuLoss').textContent=topLoss?`損耗 ${money(topLoss.loss)}`:'無資料';
  $('#kpiSaved').textContent=money(saved);
@@ -3808,11 +3858,12 @@ window.addEventListener('unhandledrejection', function(e){
  run();setInterval(run,600);
 })();
 </script>
-<script src="assets/opspilot-insights.js?v=1.0.0"></script>
+<script src="assets/opspilot-insights.js?v=1.0.2"></script>
 <script src="assets/fresh-category-map.js?v=2026-11-30"></script>
 <script src="assets/all-category-map.js?v=2026-11"></script>
-<script src="assets/opspilot-category.js?v=1.1.0"></script>
-<script src="assets/opspilot-compare.js?v=2.2.0"></script>
+<script src="assets/opspilot-category.js?v=1.2.1"></script>
+<script src="assets/opspilot-compare.js?v=2.2.1"></script>
+<script src="assets/opspilot-known-import.js?v=1.0.1"></script>
 <script src="assets/opspilot-rebuild.js?v=15.1.2"></script>
 <script src="assets/opspilot-scrollfix.js?v=15.0.4"></script>
 <script src="assets/opspilot-ux-v16.js?v=16.0.1"></script>

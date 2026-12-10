@@ -74,11 +74,11 @@
         '<span>'+pct(share)+'</span><i style="width:'+Math.min(100,Math.max(0,(share??0)*100))+'%"></i></li>';
     }).join('')+'</ol>';
   }
-  function rateCard(label,amount,sales,limit){
+  function rateCard(label,amount,sales,limit,scopeNote=''){
     const actual=rate(amount,sales),hasLimit=limit!=null&&Number.isFinite(limit)&&limit>=0;
     const difference=actual!=null&&hasLimit?actual-limit:null;
-    const comparison=difference==null?(actual==null?'需要同時有營業額與此項金額':'尚未設定警戒值'):
-      Math.abs(difference)<1e-9?'等於警戒值':(difference>0?'高於警戒值 ':'低於警戒值 ')+pp(difference);
+    const comparison=scopeNote|| (difference==null?(actual==null?'需要同時有營業額與此項金額':'尚未設定警戒值'):
+      Math.abs(difference)<1e-9?'等於警戒值':(difference>0?'高於警戒值 ':'低於警戒值 ')+pp(difference));
     return '<article class="oi-rate '+(difference!=null&&difference>0?'above':'')+'"><span>'+label+'</span><b>'+pct(actual)+'</b><small>'+money(amount)+' ÷ '+money(sales)+'</small>'+
       '<p>'+esc(comparison)+(hasLimit?'（警戒 '+pct(limit)+'）':'')+'</p></article>';
   }
@@ -91,6 +91,7 @@
     const topClearance=rankedProducts(items,'clearance'),topWaste=rankedProducts(items,'waste');
     const positiveWaste=items.reduce((total,item)=>total+Math.max(0,item.waste??0),0);
     const groups=salesGroups(list,sales),t=threshold();
+    const wasteComparable=window.opsPilotWasteScopeComparable?.()??true;
     const notes=[];
     if(groups.items[0]&&sales!=null&&sales>0)notes.push('營業額最高的'+groups.label+'是「'+groups.items[0].name+'」，占本期營業額 '+pct(groups.items[0].amount/sales)+'。');
     if(topClearance[0]&&clearance>0)notes.push('出清成交額最高的商品是「'+topClearance[0].name+'」，占全部出清 '+pct(topClearance[0].amount/clearance)+'。');
@@ -105,11 +106,12 @@
       '<div class="oi-summary">'+
         '<article><span>本期營業額</span><b>'+money(sales)+'</b><small>銷售報表加總</small></article>'+
         '<article><span>出清成交額</span><b>'+money(clearance)+'</b><small>占營業額 '+pct(rate(clearance,sales))+'</small></article>'+
-        '<article><span>報廢成本淨額</span><b>'+money(waste)+'</b><small>占營業額 '+pct(rate(waste,sales))+'</small></article>'+
+        '<article><span>報廢成本淨額</span><b>'+money(waste)+'</b><small>占營業額 '+pct(rate(waste,wasteComparable?sales:null))+'</small></article>'+
         '<article><span>有銷售資料的商品</span><b>'+(sales==null?'—':itemCount.toLocaleString('zh-TW'))+'</b><small>相同商品編號合併計算</small></article></div>'+
       '<section class="oi-headline"><h3>本期看到了什麼</h3><ul>'+notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul></section>'+
       '<section class="oi-rate-section"><div class="oi-section-head"><div><small>實際占比與警戒值</small><h3>出清、報廢分開看</h3></div><p>警戒值使用匯入時設定的標準；沒有資料就不判定超標。</p></div>'+
-        '<div class="oi-rate-grid">'+rateCard('出清成交額占營業額',clearance,sales,t?.clearance)+rateCard('報廢成本淨額占營業額',waste,sales,t?.waste)+'</div></section>'+
+        '<div class="oi-rate-grid">'+rateCard('出清成交額占營業額',clearance,sales,t?.clearance)+rateCard('報廢成本淨額占營業額',waste,wasteComparable?sales:null,t?.waste,wasteComparable?'':'涵蓋部門不同，暫不判定')+'</div>'+
+        (!wasteComparable&&sales!=null?'<p>銷售與 BCIF 報廢涵蓋部門不同；請到「分析」選擇兩份資料都有的部門，才計算報廢率。</p>':'')+'</section>'+
       '<div class="oi-detail-grid"><section class="oi-detail"><div class="oi-detail-title"><span>銷售結構</span><h3>營業額集中在哪裡</h3><p>依'+groups.label+'加總；下方同時標出最高銷售商品。</p></div>'+rankList(groups.items,sales,'目前沒有可分析的銷售分類。','營業額')+
         (salesItems[0]?'<p class="oi-detail-foot">最高銷售商品：<b>'+esc(salesItems[0].name)+'</b>　'+money(salesItems[0].amount)+'（占營業額 '+pct(rate(salesItems[0].amount,sales))+'）</p>':'')+'</section>'+
       '<section class="oi-detail"><div class="oi-detail-title"><span>出清結構</span><h3>哪些商品有出清</h3><p>按出清成交額排序，這不是折扣損失額。</p></div>'+rankList(topClearance,clearance,clearance==null?'尚未匯入出清金額。':'目前沒有正數出清紀錄。','出清成交額')+

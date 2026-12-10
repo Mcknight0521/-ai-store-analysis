@@ -28,9 +28,9 @@
       start:iso(year,startMonth,startDay),end:iso(year,endMonth,endDay)};
   }
 
-  async function parseTop50(file){
+  async function parseTop50(file,preloadedWorkbook=null){
     if(!window.XLSX)throw new Error('Excel 解析元件尚未載入，請重新整理網站。');
-    const workbook=XLSX.read(await file.arrayBuffer(),{type:'array',cellFormula:false,cellHTML:false,cellStyles:false});
+    const workbook=preloadedWorkbook||XLSX.read(await file.arrayBuffer(),{type:'array',cellFormula:false,cellHTML:false,cellStyles:false});
     const sheetName=workbook.SheetNames.find(name=>name.toLowerCase()==='salesdetail');
     const sheet=workbook.Sheets[sheetName];
     if(!sheet?.['!ref'])throw new Error('找不到 SalesDetail 工作表；請上傳完整的 Top50 銷售檔。');
