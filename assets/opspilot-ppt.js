@@ -4,7 +4,7 @@
   const clean=value=>String(value??'').replace(/\s+/g,' ').trim();
   const read=(root,selector)=>clean(root.querySelector(selector)?.textContent);
   const all=(root,selector)=>[...root.querySelectorAll(selector)];
-  const palette={navy:'13243D',blue:'315FE1',light:'F4F7FC',line:'DCE5F2',muted:'60738F',ink:'172741',white:'FFFFFF',green:'16805B',red:'C83D3D'};
+  const palette={navy:'203557',blue:'4772EE',light:'F1F5FD',line:'DCE5F0',muted:'6E809B',ink:'203557',white:'FFFFFF',green:'49B496',amber:'E0AA46',red:'D96A80',violet:'A183C7'};
   let exporting=false,blobUrl=null,loading=null;
 
   function loadGenerator(){
@@ -56,7 +56,7 @@
     return items.map(item=>({...item,section:section.title,title:item.title||read(item.element,'h2,h3,h4')||section.title}));
   }
 
-  const metricSelector='.opx-kpi,.opx-metric,.v17-structure-grid article,.v17-money-grid article,.opcat-kpis > div,.opcat-impact-item,.opcat-inventory-totals > div,.yoy-kpis > div,.opx-report-metrics > div';
+  const metricSelector='.opx-kpi,.opx-metric,.v17-structure-grid article,.v17-money-grid article,.v17-analysis-head .big,.opcat-kpis > div,.opcat-impact-item,.opcat-inventory-totals > div,.yoy-kpis > div,.opx-report-metrics > div';
   const rankSelector='.opx-row,.v17-rankrow,.ar519-row,.opcat-rank ol > li,.opx-report-rank > div,.v17-insight-cards > article,.oi-rank > li';
   function firstText(node,selectors){
     for(const selector of selectors){const value=read(node,selector);if(value)return value}
@@ -114,147 +114,125 @@
     return pptx;
   }
   function addText(slide,value,x,y,w,h,extra={}){
-    slide.addText(clean(value),{x,y,w,h,fontFace:'Microsoft JhengHei',fontSize:13,color:palette.ink,margin:0,breakLine:false,vertAlign:'mid',...extra});
+    slide.addText(clean(value),{x,y,w,h,fontFace:'Microsoft JhengHei',fontSize:12,color:palette.ink,margin:0,vertAlign:'mid',fit:'shrink',...extra});
   }
-  function shape(slide,pptx,x,y,w,h,fill,line=fill,radius=true){
-    slide.addShape(radius?pptx.ShapeType.roundRect:pptx.ShapeType.rect,{x,y,w,h,rectRadius:.08,fill:{color:fill},line:{color:line,width:.7}});
+  function shape(slide,pptx,x,y,w,h,fill,line=fill,radius=true,shadow=false){
+    slide.addShape(radius?pptx.ShapeType.roundRect:pptx.ShapeType.rect,{
+      x,y,w,h,rectRadius:.15,fill:{color:fill},line:{color:line,width:.6},
+      ...(shadow?{shadow:{type:'outer',color:'8091AD',blur:1.6,angle:45,distance:1,opacity:.2}}:{})
+    });
   }
-  const pageLabels={executive:['總覽','PERIOD RESULT'],overview:['洞察','INSIGHTS'],analysis:['分析','ANALYSIS'],anomaly:['異常','ANOMALY'],compare:['對比','YEAR OVER YEAR'],report:['報告','REPORT']};
-  const frame={x:.55,y:1.6,w:12.23,h:5.3,gap:.18};
-  function siteSlide(pptx,id,period,index,extra=''){
-    const slide=pptx.addSlide();slide.background={color:'F3F6FA'};
-    shape(slide,pptx,0,0,13.333,.58,palette.white,'E6EBF1',false);
-    shape(slide,pptx,.23,.09,.39,.39,'426CEB','426CEB');
-    addText(slide,'▥',.31,.13,.22,.26,{fontSize:14,bold:true,color:palette.white,align:'center'});
-    addText(slide,'OpsPilot',.74,.12,2.2,.34,{fontSize:17,bold:true,color:palette.navy});
-    const [name,eyebrow]=pageLabels[id]||[id.toUpperCase(),id.toUpperCase()];
-    addText(slide,eyebrow,.57,.73,8,.19,{fontSize:9,bold:true,color:'5D7AC2',charSpacing:1});
-    addText(slide,name+(extra?' '+extra:''),.55,.96,11,.47,{fontSize:25,bold:true,color:palette.navy});
-    if(period)addText(slide,period,8.05,.8,4.73,.25,{fontSize:9,color:palette.muted,align:'right',fit:'shrink'});
-    addText(slide,'OpsPilot  •  '+name,.55,7.17,10,.16,{fontSize:8,color:'8E9BB0'});
-    addText(slide,String(index).padStart(2,'0'),12.22,7.16,.55,.18,{fontSize:8,color:'8E9BB0',align:'right'});
+  const pageLabels={executive:'總覽',overview:'洞察',analysis:'分析',anomaly:'異常',compare:'對比',report:'報告'};
+  const frame={x:.54,y:1.53,w:12.25,h:5.33,gap:.18};
+  const description='營業額、出清與報廢的結構拆解';
+  function siteSlide(pptx,id,period,index,extra='',subtitle=description){
+    const slide=pptx.addSlide();slide.background={color:palette.light};
+    addText(slide,'ANALYSIS',.52,.22,4,.2,{fontSize:9,bold:true,color:palette.blue,charSpacing:1});
+    const title=(pageLabels[id]||id)+(extra?'｜'+extra:'');
+    addText(slide,title,.52,.49,11.5,.48,{fontSize:title.length>24?22:26,bold:true,color:palette.navy});
+    addText(slide,subtitle,.54,.99,10.5,.22,{fontSize:9.5,color:palette.muted});
+    shape(slide,pptx,.5,1.29,.68,.035,palette.blue,palette.blue,false);
+    if(period)addText(slide,period,9.25,.42,3.54,.25,{fontSize:9.5,color:palette.muted,align:'right'});
+    addText(slide,String(index).padStart(2,'0'),12.32,7.23,.42,.13,{fontSize:7.5,color:'9BA9BD',align:'right'});
     return slide;
   }
   function panel(slide,pptx,x,y,w,h,title,options={}){
     const dark=!!options.dark;
-    shape(slide,pptx,x,y,w,h,dark?palette.navy:palette.white,dark?palette.navy:'DFE7F3');
-    if(options.kicker)addText(slide,options.kicker,x+.2,y+.14,w-.4,.15,{fontSize:8,bold:true,color:dark?'B5C9EC':'5F7DC2',charSpacing:1});
-    if(title)addText(slide,title,x+.2,y+(options.kicker?.39:.19),w-.4,.35,{fontSize:options.titleSize||17,bold:true,color:dark?palette.white:palette.navy,fit:'shrink'});
-    if(options.sub)addText(slide,options.sub,x+.2,y+(options.kicker?.75:.59),w-.4,.28,{fontSize:10,color:dark?'C2D4EB':palette.muted,fit:'shrink'});
+    shape(slide,pptx,x,y,w,h,dark?palette.navy:palette.white,dark?palette.navy:palette.line,true,true);
+    if(title)addText(slide,title,x+.23,y+.17,w-.46,.31,{fontSize:options.titleSize||16,bold:true,color:dark?palette.white:palette.navy});
+    if(options.sub)addText(slide,options.sub,x+.23,y+.52,w-.46,.24,{fontSize:9,color:dark?'C9D6EB':palette.muted});
   }
+  function heading(slide,title,x,y){addText(slide,title,x,y,11,.29,{fontSize:15,bold:true,color:palette.navy})}
   function metricTiles(slide,pptx,items,x,y,w,cols=4,options={}){
-    if(!items.length)return;
-    const rows=Math.ceil(Math.min(items.length,8)/cols),gap=.11,cardW=(w-gap*(cols-1))/cols;
-    const tileH=options.tileH||.78;
-    items.slice(0,8).forEach((item,i)=>{
-      const col=i%cols,row=Math.floor(i/cols),xx=x+col*(cardW+gap),yy=y+row*(tileH+gap),dark=!!options.dark;
-      shape(slide,pptx,xx,yy,cardW,tileH,dark?'21395B':'F8FAFE',dark?'3B5272':'E5EBF4');
-      addText(slide,item.label,xx+.13,yy+.11,cardW-.26,.18,{fontSize:9.5,bold:true,color:dark?'BBD0E8':'74849B',fit:'shrink'});
-      addText(slide,item.value,xx+.13,yy+.36,cardW-.26,.29,{fontSize:item.value.length>17?13:17,bold:true,color:dark?palette.white:palette.navy,fit:'shrink'});
+    if(!items.length)return 0;
+    const count=Math.min(items.length,options.max||8),rows=Math.ceil(count/cols),gap=.17,cardW=(w-gap*(cols-1))/cols,tileH=options.tileH||.83;
+    const accents=[palette.blue,palette.green,palette.amber,palette.violet,palette.red,palette.blue];
+    items.slice(0,count).forEach((item,i)=>{
+      const xx=x+(i%cols)*(cardW+gap),yy=y+Math.floor(i/cols)*(tileH+gap);
+      shape(slide,pptx,xx,yy,cardW,tileH,palette.white,palette.line,true,true);
+      addText(slide,item.label,xx+.16,yy+.12,cardW-.32,.18,{fontSize:9,bold:true,color:palette.muted});
+      addText(slide,item.value,xx+.16,yy+.36,cardW-.32,.32,{fontSize:item.value.length>17?15:20,bold:true,color:palette.navy});
+      shape(slide,pptx,xx+.14,yy+tileH-.075,cardW-.28,.035,accents[i%accents.length],accents[i%accents.length],false);
     });
     return rows*tileH+(rows-1)*gap;
   }
-  function rankRows(slide,pptx,items,x,y,w,max=5,rowH=.45){
+  function numericValue(value){const matched=clean(value).replaceAll(',','').match(/-?\d+(?:\.\d+)?/);return matched?Math.abs(Number(matched[0])):0}
+  function rankRows(slide,pptx,items,x,y,w,max=5,rowH=.47,tone=palette.blue,options={}){
     const rows=items.slice(0,max);
-    if(!rows.length){addText(slide,'目前沒有可顯示的排行資料',x,y,w,.4,{fontSize:11,color:palette.muted});return}
+    if(!rows.length){addText(slide,'目前沒有可顯示的排行資料',x,y+.1,w,.35,{fontSize:10,color:palette.muted});return}
+    const largest=Math.max(...rows.map(row=>numericValue(row.value)),1);
     rows.forEach((row,i)=>{
-      const yy=y+i*rowH;
-      if(i)shape(slide,pptx,x,yy-.04,w,.008,'E8EDF4','E8EDF4',false);
-      shape(slide,pptx,x,yy+.015,.27,.27,i===0?'F4E2AA':'EFF3F8',i===0?'F4E2AA':'EFF3F8');
-      addText(slide,String(i+1),x+.03,yy+.05,.21,.18,{fontSize:9,bold:true,align:'center',color:i===0?'7C5C16':'687A93'});
-      addText(slide,row.name,x+.38,yy+.01,w*.63-.38,.32,{fontSize:10.5,bold:true,fit:'shrink'});
-      addText(slide,row.value,x+w*.65,yy+.01,w*.35,.32,{fontSize:10.5,bold:true,color:row.value.startsWith('-')?palette.red:palette.navy,align:'right',fit:'shrink'});
+      const yy=y+i*rowH,barY=yy+rowH-.09;
+      addText(slide,`${i+1}.  ${row.name}`,x,yy,w*.75,.24,{fontSize:options.large?12:10,bold:i===0,color:palette.navy});
+      addText(slide,row.value,x+w*.75,yy,w*.25,.24,{fontSize:options.large?11:10,bold:true,color:row.value.startsWith('-')?palette.red:palette.navy,align:'right'});
+      if(options.large&&row.note)addText(slide,row.note,x+.13,yy+.31,w-.13,.21,{fontSize:9.5,color:palette.muted});
+      shape(slide,pptx,x,barY,w,.055,'E3EAF4','E3EAF4',false);
+      const fraction=numericValue(row.value)/largest;
+      if(fraction>0)shape(slide,pptx,x,barY,Math.max(.05,w*fraction),.055,row.value.startsWith('-')?palette.red:tone,row.value.startsWith('-')?palette.red:tone,false);
     });
   }
   function rowsPanel(slide,pptx,info,x,y,w,h,options={}){
-    panel(slide,pptx,x,y,w,h,(info?.title||'排行').replace(/Top\s*10/gi,'前 5 名'),{kicker:options.kicker||'TOP 5',sub:info?.intro||''});
-    rankRows(slide,pptx,info?.ranks||[],x+.21,y+1.18,w-.42,options.max||5,options.rowH||.43);
+    panel(slide,pptx,x,y,w,h,info?.title||'排行',{sub:info?.intro||''});
+    const offset=info?.intro?.length ? .8 : .65;
+    rankRows(slide,pptx,info?.ranks||[],x+.23,y+offset,w-.46,options.max||5,options.rowH||.43,options.tone||palette.blue);
   }
   function editableTable(slide,pptx,table,x,y,w,maxRows=5,options={}){
     if(!table?.headers?.length)return;
-    const headers=table.headers,columns=headers.length,first=columns>4?w*.28:w*.36,other=(w-first)/(columns-1),rh=options.rowH||.4;
+    const headers=table.headers,columns=headers.length,first=columns>4?w*.27:w*.38,other=(w-first)/Math.max(1,columns-1),rh=options.rowH||.4;
     const data=[headers,...table.rows.slice(0,maxRows)];
     data.forEach((cells,row)=>{
       let xx=x,yy=y+row*rh;
       headers.forEach((_,col)=>{
         const width=col?other:first;
-        shape(slide,pptx,xx,yy,width,rh,row?'F8FAFE':'EDF3FC',row?'E5EBF4':'DCE6F4',false);
-        addText(slide,cells[col]||'',xx+.07,yy+.055,width-.14,rh-.11,{fontSize:columns>=7?8.5:10,bold:row===0,color:row?'273B59':'536989',fit:'shrink'});
+        shape(slide,pptx,xx,yy,width,rh,row%2?'F6F9FD':palette.white,row?'E7EDF5':palette.line,false);
+        addText(slide,cells[col]||'',xx+.07,yy+.05,width-.14,rh-.1,{fontSize:columns>=7?8:9.5,bold:row===0,color:row?palette.ink:palette.muted});
         xx+=width;
       });
     });
   }
-  function noteLines(slide,notes,x,y,w,max=2){
-    notes.filter(Boolean).slice(0,max).forEach((note,i)=>{
-      addText(slide,note,x,y+i*.43,w,.35,{fontSize:10.5,color:palette.muted,fit:'shrink'});
-    });
+  function noteLines(slide,notes,x,y,w,max=3,step=.55,color=palette.ink){
+    notes.filter(Boolean).slice(0,max).forEach((note,i)=>addText(slide,note,x,y+i*step,w,step-.08,{fontSize:10.5,color}));
   }
   function pagesForExecutive(pptx,section,items,next,period){
-    const result=items.find(x=>x.metrics.length)||items[0];
-    const rest=items.filter(x=>x!==result);
+    const result=items.find(x=>x.metrics.length)||items[0],ranks=items.filter(x=>x!==result&&x.ranks.length);
     const slide=siteSlide(pptx,'executive',period,next());
-    const y=frame.y,h=result?.metrics.length>4?2.15:1.62;
-    panel(slide,pptx,frame.x,y,frame.w,h,result?.title||'本期營運結果',{kicker:'PERIOD RESULT'});
-    metricTiles(slide,pptx,result?.metrics||[],frame.x+.22,y+.83,frame.w-.44,4,{tileH:.75});
-    const half=(frame.w-frame.gap)/2,lowerY=y+h+frame.gap,lowerH=frame.h-h-frame.gap;
-    rest.slice(0,2).forEach((info,i)=>rowsPanel(slide,pptx,info,frame.x+i*(half+frame.gap),lowerY,half,lowerH));
-    for(let offset=2;offset<rest.length;offset+=2){
-      const more=siteSlide(pptx,'executive',period,next(),'重點排行');
-      rest.slice(offset,offset+2).forEach((info,i)=>rowsPanel(more,pptx,info,frame.x+i*(half+frame.gap),frame.y,half,frame.h));
-    }
+    heading(slide,result?.title||'本期營運結果',frame.x,frame.y);
+    const tileHeight=metricTiles(slide,pptx,result?.metrics||[],frame.x,frame.y+.39,frame.w,4,{max:6});
+    const lowerY=frame.y+.39+Math.max(tileHeight,.8)+.2,lowerH=Math.min(3.08,frame.y+frame.h-lowerY),half=(frame.w-frame.gap)/2;
+    ranks.slice(0,2).forEach((info,i)=>rowsPanel(slide,pptx,info,frame.x+i*(half+frame.gap),lowerY,half,lowerH,{rowH:.39,tone:i?palette.amber:palette.blue}));
+    if(!ranks.length)panel(slide,pptx,frame.x,lowerY,frame.w,lowerH,'匯入資料後顯示重點商品');
   }
   function pagesForCurrentOverview(pptx,root,next,period){
-    const slide=siteSlide(pptx,'overview',period,next());
-    const intro=root.querySelector('.oi-intro');
-    panel(slide,pptx,frame.x,frame.y,frame.w,2.2,read(intro,'h2')||'本期營運摘要',{
-      kicker:'OPERATING STRUCTURE',sub:read(intro,'p')
-    });
-    const summary=all(root,'.oi-summary > article').map(node=>({
-      label:read(node,':scope > span'),value:read(node,':scope > b')||'—'
-    }));
-    metricTiles(slide,pptx,summary,frame.x+.2,frame.y+1.12,frame.w-.4,4,{tileH:.76});
-    const notes=all(root,'.oi-headline li').map(node=>clean(node.textContent)).slice(0,3),ny=frame.y+2.38;
-    panel(slide,pptx,frame.x,ny,frame.w,1.47,read(root,'.oi-headline h3')||'本期看到了什麼',{kicker:'INSIGHTS'});
-    notes.forEach((note,i)=>addText(slide,'• '+note,frame.x+.22,ny+.69+i*.24,frame.w-.44,.22,{fontSize:9.5,color:palette.ink,fit:'shrink'}));
-    const ry=ny+1.65,rates=all(root,'.oi-rate-grid > article').slice(0,2);
-    panel(slide,pptx,frame.x,ry,frame.w,frame.h-(ry-frame.y),read(root,'.oi-rate-section h3')||'出清、報廢分開看',{kicker:'ACTUAL RATES'});
-    const rw=(frame.w-.5)/2;
-    rates.forEach((node,i)=>{
-      const x=frame.x+.2+i*(rw+.1);
-      addText(slide,read(node,':scope > span'),x,ry+.76,rw,.18,{fontSize:9.5,color:palette.muted,fit:'shrink'});
-      addText(slide,read(node,':scope > b')||'—',x,ry+.95,rw,.26,{fontSize:16,bold:true,color:palette.navy});
-    });
+    const slide=siteSlide(pptx,'overview',period,next(),'營運結構');
+    heading(slide,'營運結構指標',frame.x,frame.y);
+    const summary=all(root,'.oi-summary > article').map(node=>({label:read(node,':scope > span'),value:read(node,':scope > b')||'—'}));
+    all(root,'.oi-rate-grid > article').slice(0,2).forEach(node=>summary.push({label:read(node,':scope > span'),value:read(node,':scope > b')||'—'}));
+    metricTiles(slide,pptx,summary,frame.x,frame.y+.38,frame.w,3,{max:6});
+    const lowerY=frame.y+2.44,half=(frame.w-.28)/2;
+    panel(slide,pptx,frame.x,lowerY,half,2.8,'本期重點洞察',{dark:true});
+    const notes=all(root,'.oi-headline li').map(node=>clean(node.textContent));
+    noteLines(slide,notes.map((note,i)=>`${i+1}. ${note}`),frame.x+.3,lowerY+.77,half-.6,3,.59,palette.white);
+    panel(slide,pptx,frame.x+half+.28,lowerY,half,2.8,'三項分析方向');
     const details=all(root,'.oi-detail-grid > .oi-detail');
-    if(!details.length)return;
-    const more=siteSlide(pptx,'overview',period,next(),'銷售與損耗結構');
-    const gap=.15,w=(frame.w-gap*2)/3,cardH=4.25;
-    details.slice(0,3).forEach((node,i)=>{
-      const x=frame.x+i*(w+gap),title=read(node,'.oi-detail-title h3');
-      panel(more,pptx,x,frame.y,w,cardH,title,{kicker:read(node,'.oi-detail-title span')||'TOP 3',sub:read(node,'.oi-detail-title p'),titleSize:14});
-      rankRows(more,pptx,ranksFor(node),x+.2,frame.y+1.25,w-.4,3,.68);
-      const foot=read(node,'.oi-detail-foot');
-      if(foot)addText(more,foot,x+.2,frame.y+3.65,w-.4,.37,{fontSize:9,color:palette.muted,fit:'shrink'});
+    const directions=details.map(node=>{
+      const title=read(node,'.oi-detail-title h3'),rank=ranksFor(node)[0];
+      return `${title}｜${rank?`${rank.name}  ${rank.value}`:read(node,'.oi-detail-title p')}`;
     });
-    const bottom=frame.y+cardH+frame.gap;
-    panel(more,pptx,frame.x,bottom,frame.w,frame.h-cardH-frame.gap,read(root,'.oi-data-note h3')||'資料範圍');
-    addText(more,read(root,'.oi-data-note p'),frame.x+.2,bottom+.46,frame.w-.4,.26,{fontSize:9.5,color:palette.muted,fit:'shrink'});
+    noteLines(slide,directions,frame.x+half+.56,lowerY+.77,half-.56,3,.59);
   }
   function pagesForOverview(pptx,items,next,period){
     const current=items.find(x=>x.element.classList?.contains('oi-page'));
     if(current){pagesForCurrentOverview(pptx,current.element,next,period);return}
-    const slide=siteSlide(pptx,'overview',period,next());
+    const slide=siteSlide(pptx,'overview',period,next(),'營運結構');
     const structure=items.find(x=>x.metrics.length),feature=items.find(x=>x.ranks.length);
-    const other=items.filter(x=>x!==structure&&x!==feature),upper=2.45;
-    panel(slide,pptx,frame.x,frame.y,frame.w,upper,structure?.title||'營運結構',{kicker:'OPERATING STRUCTURE',sub:structure?.intro});
-    metricTiles(slide,pptx,structure?.metrics||[],frame.x+.2,frame.y+1.12,frame.w-.4,3,{tileH:.54});
-    const y=frame.y+upper+frame.gap,h=frame.h-upper-frame.gap,w=(frame.w-frame.gap)/2;
-    rowsPanel(slide,pptx,feature,frame.x,y,w,h,{kicker:'SMART SIGNAL',rowH:.37});
-    panel(slide,pptx,frame.x+w+frame.gap,y,w,h,'本期重點洞察',{kicker:'INSIGHTS'});
-    other.slice(0,4).forEach((info,i)=>{
-      const yy=y+.71+i*.51;
-      addText(slide,info.title,frame.x+w+frame.gap+.22,yy,w-.44,.22,{fontSize:11,bold:true,fit:'shrink'});
-      addText(slide,info.intro||info.paragraphs[0]||'',frame.x+w+frame.gap+.22,yy+.22,w-.44,.19,{fontSize:9,color:palette.muted,fit:'shrink'});
-    });
+    const other=items.filter(x=>x!==structure&&x!==feature);
+    heading(slide,'營運結構指標',frame.x,frame.y);
+    metricTiles(slide,pptx,structure?.metrics||[],frame.x,frame.y+.38,frame.w,3,{max:6});
+    const y=frame.y+2.44,w=(frame.w-.28)/2;
+    panel(slide,pptx,frame.x,y,w,2.8,'本期重點洞察',{dark:true});
+    noteLines(slide,[feature?.intro,...other.map(x=>x.title+'：'+x.intro)],frame.x+.3,y+.76,w-.6,3,.58,palette.white);
+    panel(slide,pptx,frame.x+w+.28,y,w,2.8,'三項分析方向');
+    noteLines(slide,feature?.ranks?.slice(0,3).map(x=>`${x.name}  ${x.value}`)||[],frame.x+w+.56,y+.76,w-.56,3,.58);
   }
   function pagesForAnalysis(pptx,items,next,period){
     const summary=items.find(x=>x.title==='全商品分類分析');
@@ -262,82 +240,94 @@
     const impact=items.find(x=>x.title.includes('毛利影響'));
     const money=items.find(x=>x.title==='金額總覽');
     if(summary?.metrics.length||category?.tables.length){
-      const first=siteSlide(pptx,'analysis',period,next());
-      panel(first,pptx,frame.x,frame.y,frame.w,2.06,summary?.title||'全商品分類分析',{kicker:'CATEGORY ANALYSIS',sub:summary?.scope||'目前範圍'});
-      metricTiles(first,pptx,summary?.metrics||[],frame.x+.22,frame.y+1.12,frame.w-.44,4,{tileH:.78});
-      const ty=frame.y+2.22;
-      panel(first,pptx,frame.x,ty,frame.w,frame.h-2.22,category?.title||'分類明細',{kicker:'CATEGORY DETAIL',sub:'目前排序前 5 名 ｜ '+(summary?.scope||'全部部門')});
-      editableTable(first,pptx,category?.tables[0],frame.x+.2,ty+1.11,frame.w-.4,5,{rowH:.32});
+      const first=siteSlide(pptx,'analysis',period,next(),'分類結構',summary?.scope||description);
+      heading(first,summary?.title||'全商品分類分析',frame.x,frame.y);
+      const tileHeight=metricTiles(first,pptx,summary?.metrics||[],frame.x,frame.y+.4,frame.w,4,{max:4});
+      const ty=frame.y+.4+Math.max(tileHeight,.82)+.2;
+      panel(first,pptx,frame.x,ty,frame.w,frame.y+frame.h-ty,category?.title||'分類明細',{sub:'目前範圍前 5 名 ｜ '+(summary?.scope||'全部部門')});
+      editableTable(first,pptx,category?.tables[0],frame.x+.22,ty+.91,frame.w-.44,5,{rowH:.42});
     }
     if(impact||money){
-      const slide=siteSlide(pptx,'analysis',period,next(),'毛利與金額');
-      panel(slide,pptx,frame.x,frame.y,frame.w,1.78,money?.title||'金額總覽',{dark:true,kicker:'MONEY OVERVIEW'});
-      metricTiles(slide,pptx,money?.metrics||[],frame.x+.21,frame.y+.85,frame.w-.42,4,{dark:true,tileH:.83});
-      const iy=frame.y+1.96;
-      panel(slide,pptx,frame.x,iy,frame.w,frame.h-1.96,impact?.title||'出清與報廢的毛利影響',{kicker:'MARGIN IMPACT',sub:impact?.intro});
-      metricTiles(slide,pptx,impact?.metrics||[],frame.x+.22,iy+1.12,frame.w-.44,3,{tileH:.85});
-      noteLines(slide,[...impact?.paragraphs||[]],frame.x+.25,iy+2.1,frame.w-.5,2);
+      const slide=siteSlide(pptx,'analysis',period,next(),'金額與毛利損失');
+      heading(slide,money?.title||'金額總覽',frame.x,frame.y);
+      metricTiles(slide,pptx,money?.metrics||[],frame.x,frame.y+.4,frame.w,4,{max:4});
+      const iy=frame.y+1.52;
+      panel(slide,pptx,frame.x,iy,frame.w,3.79,impact?.title||'出清與報廢的毛利影響',{sub:impact?.intro});
+      metricTiles(slide,pptx,impact?.metrics||[],frame.x+.24,iy+.89,frame.w-.48,3,{max:6});
+      noteLines(slide,impact?.paragraphs||[],frame.x+.29,iy+2.68,frame.w-.58,2,.42);
     }
-    const extras=items.filter(x=>![summary,category,impact,money].includes(x));
-    const half=(frame.w-frame.gap)/2;
-    for(let offset=0;offset<extras.length;offset+=2){
-      const slide=siteSlide(pptx,'analysis',period,next(),'營業額、出清與報廢');
-      extras.slice(offset,offset+2).forEach((info,i)=>rowsPanel(slide,pptx,info,frame.x+i*(half+frame.gap),frame.y,half,frame.h));
+    const extras=items.filter(x=>![summary,category,impact,money].includes(x)&&x.ranks.length)
+      .sort((a,b)=>Number(!a.element.classList?.contains('v17-analysis-card'))-Number(!b.element.classList?.contains('v17-analysis-card')));
+    extras.forEach((info,index)=>{
+      const isSales=/營業額|銷售/.test(info.title),isClearance=/出清/.test(info.title),tone=isSales?palette.blue:isClearance?palette.amber:palette.red;
+      const slide=siteSlide(pptx,'analysis',period,next(),info.title,info.scope||description);
+      const primary=info.metrics[0];
+      if(primary)metricTiles(slide,pptx,[primary],frame.x,frame.y,3.03,1);
+      const ry=primary?frame.y+1.04:frame.y;
+      panel(slide,pptx,frame.x,ry,frame.w,frame.y+frame.h-ry,info.ranks.length>5?'商品排行 Top 10':'商品排行 Top 5');
+      rankRows(slide,pptx,info.ranks,frame.x+.3,ry+.64,frame.w-.6,10,info.ranks.length>5?.35:.7,tone);
+    });
+    if(!summary&&!impact&&!money&&!extras.length){
+      const slide=siteSlide(pptx,'analysis',period,next());panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,'目前沒有可分析的資料');
     }
   }
   function pagesForAnomaly(pptx,items,next,period){
-    const summary=items.find(x=>!x.ranks.length&&/異常中心/.test(x.title));
-    const panels=items.filter(x=>x!==summary),half=(frame.w-frame.gap)/2;
+    const panels=items.filter(x=>x.ranks.length),priority=panels.find(x=>/改善優先|優先商品/.test(x.title));
+    const rates=panels.filter(x=>x!==priority),half=(frame.w-frame.gap)/2;
     if(!panels.length){
       const slide=siteSlide(pptx,'anomaly',period,next());
-      panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,summary?.title||'異常中心',{kicker:'ANOMALY'});
-      addText(slide,'目前沒有可顯示的異常排行。',frame.x+.22,frame.y+1.15,frame.w-.44,.35,{fontSize:12,color:palette.muted});
+      panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,'目前沒有可顯示的異常排行');
       return;
     }
-    for(let offset=0;offset<Math.max(panels.length,1);offset+=2){
-      const slide=siteSlide(pptx,'anomaly',period,next());
-      const banner=offset===0&&!!summary,top=frame.y+(banner?.98:0),height=frame.h-(banner?.98:0);
-      if(banner){panel(slide,pptx,frame.x,frame.y,frame.w,.8,summary.title,{kicker:'ANOMALY'});}
-      panels.slice(offset,offset+2).forEach((info,i)=>rowsPanel(slide,pptx,info,frame.x+i*(half+frame.gap),top,half,height,{kicker:'TOP 5'}));
+    if(priority){
+      const slide=siteSlide(pptx,'anomaly',period,next(),'改善優先商品 Top 5');
+      panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,'優先追查的商品');
+      rankRows(slide,pptx,priority.ranks,frame.x+.3,frame.y+.78,frame.w-.6,5,.85,palette.red,{large:true});
+    }
+    for(let offset=0;offset<rates.length;offset+=2){
+      const slide=siteSlide(pptx,'anomaly',period,next(),'出清率與報廢率觀察');
+      const pair=rates.slice(offset,offset+2),width=pair.length===1?frame.w:half;
+      pair.forEach((info,i)=>rowsPanel(slide,pptx,info,frame.x+i*(half+frame.gap),frame.y,width,frame.h,{rowH:.82,tone:i?palette.red:palette.blue}));
     }
   }
   function pagesForCompare(pptx,items,next,period){
-    const info=items[0],slide=siteSlide(pptx,'compare',period,next());
-    panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,info?.title||'同期銷售差異 Top 10',{kicker:'YEAR OVER YEAR',sub:info?.scope||info?.intro});
-    metricTiles(slide,pptx,info?.metrics||[],frame.x+.2,frame.y+1.12,frame.w-.4,4,{tileH:.75});
-    editableTable(slide,pptx,info?.tables[0],frame.x+.2,frame.y+1.95,frame.w-.4,10,{rowH:.29});
+    const info=items[0],slide=siteSlide(pptx,'compare',period,next(),'同期銷售差異 Top 10',info?.scope||description);
+    panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,info?.title||'同期銷售差異 Top 10');
+    const mh=metricTiles(slide,pptx,info?.metrics||[],frame.x+.23,frame.y+.61,frame.w-.46,4,{max:4});
+    editableTable(slide,pptx,info?.tables[0],frame.x+.23,frame.y+.72+mh,frame.w-.46,10,{rowH:.34});
   }
   function drawReportComparison(slide,pptx,info,x,y,w,h){
-    panel(slide,pptx,x,y,w,h,info.title,{kicker:'TOP50 · YEAR OVER YEAR',sub:info.scope});
-    metricTiles(slide,pptx,info.metrics,x+.2,y+1.12,w-.4,4,{tileH:.75});
-    const ranks=all(info.element,'.opx-report-rank');
-    const half=(w-.6)/2;
+    panel(slide,pptx,x,y,w,h,info.title,{sub:info.scope});
+    metricTiles(slide,pptx,info.metrics,x+.23,y+.88,w-.46,4,{max:4});
+    const ranks=all(info.element,'.opx-report-rank'),half=(w-.7)/2;
     ranks.slice(0,2).forEach((node,i)=>{
-      const xx=x+.2+i*(half+.2),yy=y+1.92;
-      shape(slide,pptx,xx,yy,half,h-2.15,'FAFBFE','E5EBF4');
-      addText(slide,read(node,'h4')||'差異排行',xx+.14,yy+.13,half-.28,.22,{fontSize:11,bold:true,color:palette.navy});
-      rankRows(slide,pptx,ranksFor(node),xx+.14,yy+.52,half-.28,3,.4);
+      const xx=x+.23+i*(half+.24),yy=y+1.95;
+      shape(slide,pptx,xx,yy,half,h-2.2,'F8FAFE',palette.line);
+      addText(slide,read(node,'h4')||'差異排行',xx+.17,yy+.17,half-.34,.25,{fontSize:13,bold:true});
+      rankRows(slide,pptx,ranksFor(node),xx+.17,yy+.61,half-.34,5,.51,i?palette.red:palette.blue);
     });
   }
   function pagesForReport(pptx,items,next,period){
     const cover=items.find(x=>x.element.classList?.contains('opx-report-cover'));
     const blocks=items.filter(x=>x!==cover),operations=blocks.find(x=>x.title.includes('本期營運')),
       comparison=blocks.find(x=>x.title.includes('同期銷售對比'));
-    const slide=siteSlide(pptx,'report',period,next());
-    panel(slide,pptx,frame.x,frame.y,frame.w,1.05,'整合報告',{dark:true,kicker:'INTEGRATED REPORT',sub:cover?.intro||''});
-    const y=frame.y+1.22,h=frame.h-1.22;
+    const slide=siteSlide(pptx,'report',period,next(),'本期營運報告');
     if(operations?.metrics.length){
-      panel(slide,pptx,frame.x,y,frame.w,h,operations.title,{kicker:'SALES · CLEARANCE · WASTE',sub:operations.scope});
-      metricTiles(slide,pptx,operations.metrics,frame.x+.2,y+1.12,frame.w-.4,3,{tileH:.78});
-      noteLines(slide,operations.paragraphs,frame.x+.25,y+2.88,frame.w-.5,2);
+      panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,'本期結論');
+      const mh=metricTiles(slide,pptx,operations.metrics,frame.x+.3,frame.y+.69,frame.w-.6,3,{max:6,tileH:.75});
+      const notes=[operations.intro,...operations.paragraphs].filter(Boolean),ny=frame.y+mh+1.05;
+      if(notes.length){
+        addText(slide,'重點觀察與建議',frame.x+.3,ny,frame.w-.6,.3,{fontSize:15,bold:true});
+        noteLines(slide,notes,frame.x+.3,ny+.39,frame.w-.6,Math.min(3,notes.length),.58);
+      }
     }else if(comparison?.metrics.length){
-      drawReportComparison(slide,pptx,comparison,frame.x,y,frame.w,h);
+      drawReportComparison(slide,pptx,comparison,frame.x,frame.y,frame.w,frame.h);
       return;
     }else{
-      panel(slide,pptx,frame.x,y,frame.w,h,operations?.title||'本期營運尚未匯入',{sub:operations?.intro||''});
+      panel(slide,pptx,frame.x,frame.y,frame.w,frame.h,operations?.title||'本期營運尚未匯入',{sub:operations?.intro||''});
     }
     if(comparison?.metrics.length){
-      const nextSlide=siteSlide(pptx,'report',period,next(),'同期比較');
+      const nextSlide=siteSlide(pptx,'report',period,next(),'同期比較',comparison.scope||description);
       drawReportComparison(nextSlide,pptx,comparison,frame.x,frame.y,frame.w,frame.h);
     }
   }
@@ -347,9 +337,7 @@
       const slide=siteSlide(pptx,id,period,next());
       items.slice(offset,offset+2).forEach((info,i)=>{
         const x=frame.x+i*(half+frame.gap);
-        panel(slide,pptx,x,frame.y,half,frame.h,info.title,{sub:info.scope||info.intro});
-        metricTiles(slide,pptx,info.metrics,x+.2,frame.y+.95,half-.4,2,{tileH:.72});
-        rankRows(slide,pptx,info.ranks,x+.2,frame.y+2.9,half-.4,5,.42);
+        rowsPanel(slide,pptx,info,x,frame.y,half,frame.h,{tone:i?palette.amber:palette.blue});
       });
     }
   }
