@@ -2536,6 +2536,7 @@ function finishConfirmedImport(nextRows,periodMode){
   if(sig)saveRememberedMapping(sig,mapping);
   confirmed=true;
   hideDrawer();
+  document.dispatchEvent(new Event('opspilot:import-confirmed'));
   renderAll();
   toast(`已確認 ${rows.length.toLocaleString()} 筆資料`);
   // The next visit to Import starts a fresh analysis; files are additive only
@@ -3755,20 +3756,16 @@ window.addEventListener('unhandledrejection', function(e){
 <script id="import-threshold-v518-js">
 (function(){
  const KEY='opsAnomalyThresholdsV58', SESSION='opsImportThresholdSigV518';
- const getT=()=>null;
  function sig(){const r=Array.isArray(window.rows)?window.rows:[];if(!r.length)return '';const a=r[0]||{},z=r[r.length-1]||{};return [r.length,a.periodStart||'',z.periodEnd||'',a.item||a.sku||'',z.item||z.sku||''].join('|')}
  function ensure(){let m=document.getElementById('it518Modal');if(m)return m;document.body.insertAdjacentHTML('beforeend',`<div class="it518-modal" id="it518Modal" role="dialog" aria-modal="true"><div class="it518-sheet"><div class="it518-step">IMPORT · FINAL STEP</div><h3>設定本次分析警戒值</h3><p>這是匯入流程最後一步。OpsPilot 會使用同一組標準判斷總覽、異常與改善優先商品。</p><div class="it518-fields"><div class="it518-field"><label>出清率警戒值</label><div class="it518-input"><input id="it518C" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="請輸入"><span>%</span></div></div><div class="it518-field"><label>報廢率警戒值</label><div class="it518-input"><input id="it518W" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="請輸入"><span>%</span></div></div></div><div class="it518-note">沒有警戒值就不判定商品好壞。設定後，主力商品不會只因損耗金額大就被判定為需改善；系統會先確認是否超標，再比較影響程度。</div><div class="it518-actions"><button type="button" class="it518-go">開始分析</button></div></div></div>`);return document.getElementById('it518Modal')}
  function open(){const m=ensure();if(m.classList.contains('open'))return;document.getElementById('it518C').value='';document.getElementById('it518W').value='';m.classList.add('open')}
- function check(){if(!window.confirmed||!Array.isArray(window.rows)||!window.rows.length)return;const s=sig();if(!s||sessionStorage.getItem(SESSION)===s)return;const m=ensure();if(m.classList.contains('open'))return;open()}
  document.addEventListener('click',e=>{if(!e.target.closest('.it518-go'))return;const c=Number(document.getElementById('it518C').value),w=Number(document.getElementById('it518W').value);if(!Number.isFinite(c)||!Number.isFinite(w)||c<0||c>100||w<0||w>100){if(typeof toast==='function')toast('請輸入 0～100 的出清率與報廢率警戒值');return}sessionStorage.setItem(KEY,JSON.stringify({clearance:c/100,waste:w/100}));sessionStorage.setItem(SESSION,sig());document.getElementById('it518Modal').classList.remove('open');if(typeof window.renderAnomalyCenterV58==='function')window.renderAnomalyCenterV58();if(typeof window.renderAll==='function')window.renderAll();if(typeof toast==='function')toast('警戒值已套用，開始分析')});
- // Poll only for import completion. Never rewrite input values while the modal is already open, so mobile typing/composition is preserved.
- 
- function resetForNewUpload(){sessionStorage.removeItem(KEY);sessionStorage.removeItem(SESSION);const m=document.getElementById('it518Modal');if(m)m.classList.remove('open');}
- document.addEventListener('change',e=>{if(e.target&&e.target.matches&&e.target.matches('input[type=file]'))resetForNewUpload()},true);
- document.addEventListener('drop',e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length)resetForNewUpload()},true);
+ document.addEventListener('opspilot:import-confirmed',()=>{
+   sessionStorage.removeItem(KEY);sessionStorage.removeItem(SESSION);
+   const hasLoss=(window.rows||[]).some(row=>row.clearance!=null||row.waste!=null);
+   if(hasLoss)open();else document.getElementById('it518Modal')?.classList.remove('open');
+ });
  try{localStorage.removeItem(KEY)}catch(e){}
-
- setInterval(check,350);document.addEventListener('DOMContentLoaded',()=>{ensure();setTimeout(check,400)});
 })();
 </script><script id="anomaly-rankings-v519-js">
 (function(){
