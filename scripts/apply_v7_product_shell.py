@@ -13,10 +13,12 @@ css_assets = [
     ("opspilot-compare.css", "1.0.0"),
 ]
 js_assets = [
+    ("opspilot-insights.js", "1.0.2"),
     ("fresh-category-map.js", "2026-11-30"),
     ("all-category-map.js", "2026-11"),
     ("opspilot-category.js", "1.0.4"),
     ("opspilot-compare.js", "1.0.0"),
+    ("opspilot-known-import.js", "1.0.1"),
     ("opspilot-rebuild.js", "15.0.4"),
     ("opspilot-scrollfix.js", "15.0.4"),
     ("opspilot-ux-v16.js", "16.0.1"),
@@ -25,6 +27,7 @@ js_assets = [
     ("jspdf.umd.min.js", "2.5.2"),
     ("html2canvas.min.js", "1.4.1"),
     ("opspilot-pdf.js", "1.1.2"),
+    ("opspilot-ppt.js", "1.0.0"),
 ]
 
 

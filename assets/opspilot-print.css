@@ -14,10 +14,11 @@
 .opx-pdf-actions .opx-pdf-primary{background:#315fe1;border-color:#315fe1;color:#fff}
 .opx-pdf-close{min-height:40px;width:100%;border:0;background:transparent;color:#65748a;font-size:12px;font-weight:700}.opx-pdf-close:disabled{opacity:.5}
 @media(max-width:820px){
+  #opxApp .opx-actions{gap:5px}
   #opxApp .opx-print-btn{width:40px;min-width:40px;padding:0}
   #opxApp .opx-print-btn span{display:none}
-  #opxApp .opx-export-btn{width:auto;min-width:63px;padding:0 8px}
-  #opxApp .opx-export-btn span{display:inline;font-size:11px}
+  #opxApp .opx-export-btn,#opxApp .opx-ppt-btn{width:auto;min-width:56px;padding:0 6px}
+  #opxApp .opx-export-btn span,#opxApp .opx-ppt-btn span{display:inline;font-size:11px}
 }
 @media(max-width:380px){
   #opxApp .opx-brand strong{display:none}
