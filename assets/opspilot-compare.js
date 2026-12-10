@@ -3,7 +3,7 @@
   const map=window.opsPilotFreshCategoryMap;
   if(!map)return;
   const labels={department:'部門',large:'大分類',middle:'中分類',small:'小分類',product:'單品'};
-  const state={previous:null,current:null,level:'product',sort:'negative',
+  const state={previous:null,current:null,level:'product',sort:'negative',reportDepartment:'',
     filters:{department:'',large:'',middle:'',small:''},busy:false,error:''};
   const clean=value=>String(value??'').trim();
   const esc=value=>clean(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -195,26 +195,36 @@
   }
   function reportHtml(){
     if(!state.previous||!state.current)return '';
-    const totals=file=>total(file.rows,'sales');
-    const old=totals(state.previous),now=totals(state.current),delta=now-old;
-    const departments=new Map();
-    for(const [file,kind] of [[state.previous,'previous'],[state.current,'current']]){
-      for(const row of file.rows){
-        if(!departments.has(row.department))departments.set(row.department,{code:row.department,previous:0,current:0});
-        departments.get(row.department)[kind]+=row.sales;
+    const codes=[...new Set(allRows().map(row=>row.department))].sort();
+    if(state.reportDepartment&&!codes.includes(state.reportDepartment))state.reportDepartment='';
+    const selected=state.reportDepartment;
+    const inScope=file=>file.rows.filter(row=>!selected||row.department===selected);
+    const previous=inScope(state.previous),current=inScope(state.current);
+    const old=total(previous,'sales'),now=total(current,'sales'),delta=now-old;
+    const items=new Map();
+    for(const [rows,kind] of [[previous,'previous'],[current,'current']]){
+      for(const row of rows){
+        const key=selected?row.sku+'|'+row.sub:row.department;
+        if(!items.has(key))items.set(key,{code:key,name:selected?row.item:map.departments[key]||'部門 '+key,previous:0,current:0});
+        const entry=items.get(key);entry[kind]+=row.sales;
+        if(selected&&kind==='current')entry.name=row.item||entry.name;
       }
     }
-    const ranked=[...departments.values()].map(x=>({...x,delta:x.current-x.previous}));
+    const ranked=[...items.values()].map(x=>({...x,delta:x.current-x.previous}));
     const rank=(title,items)=>'<div class="opx-report-rank"><h4>'+title+'</h4>'+
-      (items.length?items.map((x,i)=>'<div><span>'+(i+1)+'. '+esc(map.departments[x.code]||'部門 '+x.code)+'</span><b class="'+(x.delta<0?'down':'up')+'">'+signed(x.delta)+'</b></div>').join(''):
-        '<p>沒有符合的部門。</p>')+'</div>';
-    return '<section class="opx-report-block"><div class="opx-report-block-head"><div><small>TOP50 · YEAR OVER YEAR</small><h3>同期銷售對比</h3><p>'+esc(state.previous.period.label)+' vs '+esc(state.current.period.label)+' ｜ 全部部門、未稅銷售額</p></div></div>'+
+      (items.length?items.map((x,i)=>'<div><span>'+(i+1)+'. '+esc(x.name)+(selected?'<small>'+esc(x.code.replace('|',' / '))+'</small>':'')+'</span><b class="'+(x.delta<0?'down':'up')+'">'+signed(x.delta)+'</b></div>').join(''):
+        '<p>沒有符合的'+(selected?'單品':'部門')+'。</p>')+'</div>';
+    const departmentLabel=selected?'部門 '+selected+(map.departments[selected]?' '+map.departments[selected]:''):'整家店（全部部門）';
+    return '<section class="opx-report-block opx-report-comparison" data-yoy-report><div class="opx-report-block-head"><div><small>TOP50 · YEAR OVER YEAR</small><h3>同期銷售對比</h3><p>'+esc(state.previous.period.label)+' vs '+esc(state.current.period.label)+' ｜ '+esc(departmentLabel)+'、未稅銷售額</p></div>'+
+      '<label class="opx-report-department">選擇部門<select data-yoy-report-dept aria-label="報告的同期比較部門">'+
+      '<option value="">整家店（全部部門）</option>'+codes.map(code=>'<option value="'+esc(code)+'"'+(selected===code?' selected':'')+'>'+esc(code+(map.departments[code]?' '+map.departments[code]:''))+'</option>').join('')+
+      '</select></label></div>'+
       '<div class="opx-report-metrics"><div><span>'+state.previous.year+' 銷售</span><b>'+money(old)+'</b></div>'+
       '<div><span>'+state.current.year+' 銷售</span><b>'+money(now)+'</b></div>'+
       '<div><span>金額差異</span><b class="'+(delta<0?'down':'up')+'">'+signed(delta)+'</b></div>'+
       '<div><span>增減率</span><b>'+percent(old,now)+'</b></div></div>'+
-      '<div class="opx-report-ranks">'+rank('成長最多的部門',ranked.filter(x=>x.delta>0).sort((a,b)=>b.delta-a.delta).slice(0,3))+
-      rank('衰退最多的部門',ranked.filter(x=>x.delta<0).sort((a,b)=>a.delta-b.delta).slice(0,3))+'</div></section>';
+      '<div class="opx-report-ranks">'+rank('成長最多的'+(selected?'單品':'部門'),ranked.filter(x=>x.delta>0).sort((a,b)=>b.delta-a.delta).slice(0,3))+
+      rank('衰退最多的'+(selected?'單品':'部門'),ranked.filter(x=>x.delta<0).sort((a,b)=>a.delta-b.delta).slice(0,3))+'</div></section>';
   }
   function refresh(){
     if(!document.querySelector('#opxApp .opx-nav button[data-page="compare"].active'))return;
@@ -251,6 +261,12 @@
   document.addEventListener('change',event=>{
     const el=event.target;
     if(el.matches?.('[data-yoy-files]')){const files=[...(el.files||[])];el.value='';if(files.length)addFiles(files);return}
+    if(el.matches?.('[data-yoy-report-dept]')){
+      state.reportDepartment=el.value;
+      document.querySelectorAll('#opxView [data-yoy-report],#v17StableView[data-page="report"] [data-yoy-report]')
+        .forEach(section=>section.outerHTML=reportHtml());
+      return;
+    }
     if(el.matches?.('[data-yoy-filter]')){
       const kind=el.dataset.yoyFilter;state.filters[kind]=el.value;
       if(kind==='department')state.filters.large=state.filters.middle=state.filters.small='';
