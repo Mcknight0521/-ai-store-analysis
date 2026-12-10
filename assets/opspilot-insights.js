@@ -1,6 +1,5 @@
 /* Current-period insights. Source rows are read on each render so a new import never reuses old copy. */
 (()=>{
-  const map=window.opsPilotFreshCategoryMap||{};
   const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const number=value=>value==null||value===''||!Number.isFinite(Number(value))?null:Number(value);
   const money=value=>value==null?'—':new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',maximumFractionDigits:0}).format(value);
@@ -47,6 +46,7 @@
     return [...grouped.values()];
   }
   function salesGroups(list,totalSales){
+    const map=window.opsPilotFreshCategoryMap||{};
     const departments=new Set(list.filter(row=>number(row.sales)!=null)
       .map(row=>window.opsPilotCategoryClassify?.(row)?.department||String(row.departmentCode||'').trim()).filter(Boolean));
     const byDepartment=departments.size>1,grouped=new Map();
